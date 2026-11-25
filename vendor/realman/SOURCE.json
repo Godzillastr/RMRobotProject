@@ -1,0 +1,8 @@
+{
+  "repository": "https://github.com/RealManRobot/RM_API2",
+  "commit": "a810b9fdea29e3567c5e9155794e6ef9cc17be62",
+  "upstream_directory": "Python/Robotic_Arm",
+  "downloaded_on": "2026-11-25",
+  "license": "Upstream repository has no standalone LICENSE file in this commit; original notices preserved. No additional redistribution license inferred.",
+  "linux_api_version": "1.1.7"
+}

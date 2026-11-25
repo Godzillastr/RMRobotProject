@@ -1,0 +1,102 @@
+"""通过 RM65 几何雅可比生成导纳候选关节指令。"""
+
+from dataclasses import dataclass
+from threading import Lock
+
+import numpy as np
+
+from .admittance import AdmittanceError, AdmittanceModel, AdmittanceResult
+from .geometry import _finite_array, check_SE3
+from .kinematics import RM65Kinematics
+
+
+class MotionLimitError(AdmittanceError):
+    """当前或候选关节位置超过配置范围。"""
+
+
+class JointVelocityLimitError(AdmittanceError):
+    """候选关节速度超过配置上限。"""
+
+
+@dataclass(frozen=True)
+class JointAdmittanceResult(AdmittanceResult):
+    """附加候选关节角、关节速度及候选关节角的 TCP 正解。"""
+
+    joint: np.ndarray
+    joint_velocity: np.ndarray
+    command_pose: np.ndarray
+
+
+class AdmittanceController:
+    """将固定参数导纳产生的 TCP 速度转换为候选关节角。"""
+
+    def __init__(self, model: RM65Kinematics, initial_pose, mass, damping, stiffness, dt, *,
+                 tool_transform=None, velocity_limits=None, max_joint_speed=1.5):
+        self._kinematics = model
+        self._joint_limits = model.joint_limits
+        self._tool = np.eye(4) if tool_transform is None else check_SE3(tool_transform).copy()
+        self._admittance = AdmittanceModel(
+            initial_pose, mass, damping, stiffness, dt, velocity_limits=velocity_limits
+        )
+        self._dt = float(dt)
+        self._max_joint_speed = float(_finite_array(max_joint_speed, (), "max_joint_speed"))
+        if self._max_joint_speed <= 0:
+            raise ValueError("max_joint_speed 必须严格为正")
+        self._lock = Lock()
+
+    def _check_joints(self, joint):
+        if np.any(joint < self._joint_limits[:, 0]) or np.any(joint > self._joint_limits[:, 1]):
+            raise MotionLimitError(f"关节位置超过 RM65 范围，指令为 {joint}")
+
+    def forward(self, joint):
+        """计算包含工具变换的基座到 TCP 位姿。"""
+        joint = _finite_array(joint, (6,), "joint")
+        self._check_joints(joint)
+        return check_SE3(self._kinematics.forward(joint) @ self._tool)
+
+    def reset(self, initial_pose, *, initial_velocity=None):
+        """重置导纳位姿，初始速度默认六轴为零。"""
+        with self._lock:
+            self._admittance.reset(initial_pose, initial_velocity=initial_velocity)
+
+    def step(self, command_joint, measured_wrench, target_pose, *, desired_wrench=None,
+             feedforward_wrench=None, target_velocity=None, target_acceleration=None):
+        """用当前指令的 TCP 正解计算导纳，再求关节速度并积分。"""
+        joint = _finite_array(command_joint, (6,), "command_joint")
+        with self._lock:
+            return self._step(joint, measured_wrench, target_pose, desired_wrench=desired_wrench,
+                              feedforward_wrench=feedforward_wrench, target_velocity=target_velocity,
+                              target_acceleration=target_acceleration)
+
+    def _step(self, joint, measured_wrench, target_pose, **kwargs):
+        current_pose = self.forward(joint)
+        jacobian = self._kinematics.jacobian_geometric(joint, tool_transform=self._tool)
+        try:
+            condition = np.linalg.cond(jacobian)
+        except np.linalg.LinAlgError as exc:
+            raise AdmittanceError("无法计算几何雅可比条件数") from exc
+        if not np.isfinite(condition) or condition > 1e8:
+            raise AdmittanceError("几何雅可比奇异或条件数超过 1e8")
+
+        # 控制器持有锁并独占导纳模型，全部关节检查通过后才提交导纳状态。
+        result = self._admittance._propose_step(
+            measured_wrench, target_pose, command_pose=current_pose, **kwargs
+        )
+        try:
+            with np.errstate(over="raise", invalid="raise"):
+                joint_velocity = np.linalg.solve(jacobian, result.velocity)
+                if not np.isfinite(joint_velocity).all():
+                    raise AdmittanceError("关节速度包含非有限数值")
+                if np.any(np.abs(joint_velocity) > self._max_joint_speed):
+                    raise JointVelocityLimitError(
+                        f"关节速度超过 ±{self._max_joint_speed} rad/s，指令为 {joint_velocity}"
+                    )
+                next_joint = joint + joint_velocity * self._dt
+                command_pose = self.forward(next_joint)
+        except (FloatingPointError, np.linalg.LinAlgError) as exc:
+            raise AdmittanceError("关节数值计算失败") from exc
+        output = JointAdmittanceResult(
+            result.pose, result.velocity, result.acceleration, next_joint, joint_velocity, command_pose
+        )
+        self._admittance._commit_step(result)
+        return output

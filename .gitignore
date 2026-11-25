@@ -1,0 +1,71 @@
+# Python 环境、缓存和测试产物
+__pycache__/
+*.py[cod]
+.conda/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.ipynb_checkpoints/
+
+# 本机工具配置、凭据（配置示例仍可提交）
+/.agents/
+/.codex/
+/.aws/
+.idea/
+.vscode/
+.env
+.env.*
+!.env.example
+!.env.template
+*.pem
+*.key
+id_rsa
+id_ed25519
+
+# 日志、临时文件和操作系统杂项
+Log/
+logs/
+*.log
+tmp/
+temp/
+*.tmp
+*.bak
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# 本地开发计划、进度、审查记录
+.superpowers/
+/docs/superpowers/
+
+# 构建产物和安装包
+/build/
+/dist/
+*.egg-info/
+*.o
+*.obj
+*.so
+*.so.*
+*.pyd
+*.dll
+*.dylib
+*.whl
+*.a
+*.lib
+*.exe
+*.msi
+
+# SDK 二进制、解包资源和原厂 PDF 在本机补齐，步骤见 docs/sdk_setup.md
+/vendor/gaia/packages/
+/vendor/gaia/sdk/
+/vendor/**/manuals/*.pdf

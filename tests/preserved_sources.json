@@ -1,0 +1,77 @@
+{
+  "modules/camera/__init__.py": {
+    "sha256": "7faba45040ff5381ad72d20e451f5fb7e95b01a052bfc9bd452afb69a9a2f0e6"
+  },
+  "modules/camera/dabai.py": {
+    "sha256": "015ee90028dbdb880b98b6839222d53285471cc88b1c877da7aff4475abdf750"
+  },
+  "modules/forcesensor/interface.py": {
+    "sha256": "7ac9d23586044e2da71f367bf11321ea481976ed067a2630fe2a4f2c4fbc6926"
+  },
+  "modules/robot_arm/interface.py": {
+    "sha256": "9fe38928f70d687b02e8b2d6c5595634f789aa29eeaeb1a70e332fcf449354fb"
+  },
+  "vendor/orbbec/LICENSE": {
+    "sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
+  },
+  "vendor/orbbec/README.md": {
+    "sha256": "b380c84289c29de347c66ea47ef0acb3b29d93ea12e4f4abe107d9ed3b88ba4c"
+  },
+  "vendor/orbbec/SDK_LICENSE.txt": {
+    "sha256": "13a01fea4b997bc94b0b6e322a55b35bf18fc66bfdee9812bc34b726c6e6cf2f"
+  },
+  "vendor/orbbec/__init__.py": {
+    "sha256": "7d3cc5d1ed740c6ea0fc23fa11f9b8c09480e3c0ce5ffba146bf73ae2854417a"
+  },
+  "vendor/orbbec/build.ps1": {
+    "sha256": "13a5747cb0ac0bb48a8333a8addef608dcfcbdd59bd237d67367c04c645acd83"
+  },
+  "vendor/orbbec/build.sh": {
+    "sha256": "5d44584a470d36f6decf55869004d39906c60047f91c9459aebb1c1b7ff2eaf7"
+  },
+  "vendor/orbbec/linux_x64/SHA256SUMS": {
+    "sha256": "c8a8e81ebed38d5bdcbaae0b560f44adbb33394ba93efbcb1fcbb9f6585f0df2"
+  },
+  "vendor/orbbec/linux_x64/libOrbbecSDK.so": {
+    "symlink": "libOrbbecSDK.so.1.10"
+  },
+  "vendor/orbbec/linux_x64/libOrbbecSDK.so.1.10": {
+    "symlink": "libOrbbecSDK.so.1.10.16"
+  },
+  "vendor/orbbec/linux_x64/libOrbbecSDK.so.1.10.16": {
+    "sha256": "9faa071d80cedc579da0aabd4fdeb4067d5b1fe27be1abb88e11ec44ae976de2"
+  },
+  "vendor/orbbec/linux_x64/libdepthengine.so": {
+    "symlink": "libdepthengine.so.2.0"
+  },
+  "vendor/orbbec/linux_x64/libdepthengine.so.2.0": {
+    "sha256": "3ce4071478bc1253a6c860a2aafc7ca3b63b86ce2e7b856145451f88ac28226c"
+  },
+  "vendor/orbbec/linux_x64/liblive555.so": {
+    "sha256": "08be964da89faba75994e03f70aa9a468dc079d5425b0b98a12876761d389f3a"
+  },
+  "vendor/orbbec/linux_x64/libob_usb.so": {
+    "sha256": "8057f7fd7ef10cde06bd6ecd1ae645b74d0ebe311ed5bf17825def988d3a77bc"
+  },
+  "vendor/orbbec/linux_x64/pyorbbecsdk.cpython-312-x86_64-linux-gnu.so": {
+    "sha256": "db23b35db7bd4902b1c4f88ea0af714ba554561c00252e0f98bfee385d2562ae"
+  },
+  "vendor/orbbec/windows_x64/OrbbecSDK.dll": {
+    "sha256": "269d66d01b6ec6fee76fc774e4990f2f4cc8d5c4c358dcc112af44117ca1241d"
+  },
+  "vendor/orbbec/windows_x64/SHA256SUMS": {
+    "sha256": "df9d897557446ec7fd732479879a7b232ad9b0ffee4c33dd998766084dff2ab6"
+  },
+  "vendor/orbbec/windows_x64/depthengine_2_0.dll": {
+    "sha256": "c014d4a4a50e75ccd375fa1c2d03fd1c8c86bbe7ab3f6e1f8102caf103e4c30c"
+  },
+  "vendor/orbbec/windows_x64/live555.dll": {
+    "sha256": "80e0499789e1fc633ff907b00d0d0af09a8148cd1b9e0a2c1458e25280f105cf"
+  },
+  "vendor/orbbec/windows_x64/ob_usb.dll": {
+    "sha256": "5ba84e4ad7c9be7213d5cccfd6abeca4a2c772735b5d0a7f2e97e2908f3c8256"
+  },
+  "vendor/orbbec/windows_x64/pyorbbecsdk.cp312-win_amd64.pyd": {
+    "sha256": "aacdaffa3b176c10677fed7a5a5501dc6cd625e29da44f8ab78b80e8feddaf78"
+  }
+}

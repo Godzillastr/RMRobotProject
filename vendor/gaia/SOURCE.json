@@ -1,0 +1,26 @@
+{
+  "package": "handsdk",
+  "version": "1.1.1",
+  "import_name": "hand",
+  "upstream_url": "https://gitee.com/stellarrobot/handsdk.git",
+  "provenance": "用户提供的本地文件；版本以 wheel METADATA 为准；未使用旧 VERSION.json",
+  "files": [
+    {
+      "platform": "linux_x64",
+      "source": "/home/dx/文档/Hand_Motion/Hand_data/resources/sdk/hand/packages/02.Linux/x86_64/v1.1.1/ubuntu20/handsdk-1.1.1-cp312-cp312-manylinux_2_31_x86_64.whl",
+      "file": "packages/handsdk-1.1.1-cp312-cp312-manylinux_2_31_x86_64.whl",
+      "sha256": "6787c402c82e15e1a247b1bf35f319fc1218132cafbd3a6182c93966cb0b43a1"
+    },
+    {
+      "platform": "windows_x64",
+      "source": "/home/dx/文档/Hand_Motion/Hand_data/resources/sdk/hand/packages/01.Win/v1.1.1/handsdk-1.1.1-cp312-cp312-win_amd64.whl",
+      "file": "packages/handsdk-1.1.1-cp312-cp312-win_amd64.whl",
+      "sha256": "90f9650e1c7081fc058db5171a2268e043b13553a3d69ab5adba220d9d40d828"
+    },
+    {
+      "source": "/home/dx/文档/Hand_Motion/Hand_data/docs/HandSDK开发指南(Python版).pdf",
+      "file": "manuals/HandSDK开发指南(Python版).pdf",
+      "sha256": "77e81a6d77fa84871156579cb293a2ffdaeefe48f736c041589be7358934ec23"
+    }
+  ]
+}

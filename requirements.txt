@@ -1,0 +1,6 @@
+# CPython 3.12 x64；SDK 从 vendor 导入，不安装同名供应商包。
+numpy>=2.1,<3
+scipy>=1.16,<2
+opencv-contrib-python==4.11.0.86
+pyserial>=3.5,<4
+typing-extensions>=4.6,<5
