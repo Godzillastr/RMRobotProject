@@ -38,9 +38,10 @@ def check_SO3(rotation) -> np.ndarray:
     """检查正交性及行列式，返回浮点旋转矩阵。"""
     rotation = _finite_array(rotation, (3, 3), "SO3")
     atol = 1e-7
+    # 原校验 rtol=0，直接比较同样的绝对误差，减少每周期 isclose/allclose 的开销。
     if (np.any(np.abs(rotation) > 1 + atol)
-            or not np.allclose(rotation.T @ rotation, np.eye(3), atol=atol, rtol=0)
-            or not np.isclose(np.linalg.det(rotation), 1, atol=atol, rtol=0)):
+            or np.any(np.abs(rotation.T @ rotation - np.eye(3)) > atol)
+            or abs(np.linalg.det(rotation) - 1) > atol):
         raise ValueError("SO3 必须正交且行列式为 +1")
     return rotation
 

@@ -2,6 +2,7 @@
 
 from .admittance import AdmittanceError, AdmittanceModel, AdmittanceResult, AdmittanceVelocityLimitError
 from .admittance_controller import AdmittanceController, JointAdmittanceResult
+from .force_compensation import ForceCompensator, transform_wrench
 from .kinematics import RM65Kinematics
 
 __all__ = [
@@ -11,5 +12,7 @@ __all__ = [
     "AdmittanceResult",
     "AdmittanceVelocityLimitError",
     "JointAdmittanceResult",
+    "ForceCompensator",
     "RM65Kinematics",
+    "transform_wrench",
 ]

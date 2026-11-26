@@ -66,6 +66,10 @@ class RM65Kinematics:
 
     def jacobian_geometric(self, q, *, tool_transform=None) -> np.ndarray:
         """计算基座表达的 [线速度, 角速度] 雅可比，参考点为 TCP 或法兰。"""
+        return self.forward_and_jacobian(q, tool_transform=tool_transform)[1]
+
+    def forward_and_jacobian(self, q, *, tool_transform=None):
+        """共用一次 MDH 链，同时计算 TCP 位姿和基座表达的几何雅可比。"""
         flange, origins, axes = self._chain(q)
         try:
             with np.errstate(over="raise", invalid="raise"):
@@ -73,4 +77,4 @@ class RM65Kinematics:
                 linear = np.cross(axes, tcp[:3, 3] - origins)
         except FloatingPointError as exc:
             raise ValueError("工具变换产生非有限的几何雅可比") from exc
-        return np.vstack((linear.T, axes.T))
+        return tcp, np.vstack((linear.T, axes.T))

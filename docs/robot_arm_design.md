@@ -9,7 +9,8 @@
 ## 2. 设计思路
 
 阻塞定位交由控制器规划，Servo 使用关节角完全透传。保持会话接口便于统一调用，
-但不调用并不存在的法奥 ServoMoveStart/End。连接只验证当前型号与坐标系，不自动切换配置。
+但不调用并不存在的法奥 ServoMoveStart/End。控制模式连接验证当前型号与坐标系，不自动切换配置。
+只读模式仅校验型号和读取关节，不依赖当前工具或工作坐标系。
 
 ## 3. 架构与依赖
 
@@ -19,9 +20,11 @@ SDK 来源、原生库及进程初始化见 [供应商说明](../vendor/realman/
 
 ## 4. 对外接口与数据约定
 
-构造器：`RealManRobotArm(ip, *, model, tool_name, work_frame_name='Base', port=8080, state_timeout=2.0)`。
+构造器：`RealManRobotArm(ip, *, model, tool_name=None, work_frame_name='Base', port=8080, state_timeout=2.0, read_only=False)`。
 必须显式选择 `RM65-B`、`RM65-B-V`、`RM65-6FB`、`RM65-6FB-V`、`RM65-6F` 中一种。
-`tool_name` 为实机当前工具名称；工作系名称还必须对应与基座重合的零变换。
+默认控制模式必须提供 `tool_name`，为实机当前工具名称；工作系名称还必须对应与基座重合的零变换。
+`read_only=True` 时可省略工具名，连接不查询工具/工作坐标系，仅支持读取关节和使能状态以及连接/断开；
+`get_pose()`、使能、去使能、停止和运动调用均抛出 `RobotArmError`，不下发控制指令。
 
 | 接口 | 约定 |
 | --- | --- |
@@ -32,9 +35,14 @@ SDK 来源、原生库及进程初始化见 [供应商说明](../vendor/realman/
 | get_pose | 返回 T_base_tcp 4×4 SE(3) 独立数组，平移 m |
 | move_joint(q, *, tcp_pose=None, move_velocity=20) | rad 关节目标，阻塞 MoveJ；可选 tcp_pose 必须与当前工具下的模型正解一致 |
 | move_pose(T, move_velocity=20) | 关节空间运动到 TCP 目标，阻塞到位；路径不保证直线 |
-| start_servo(*, period) | 进入本地主机会话；period 取 0.005–0.010 s；不启动后台线程 |
+| start_servo(*, period, realtime=False, tcp_feedback=False, ...) | period 取 0.005–0.010 s；可选每步TCP状态复用或SDK UDP缓存；通用默认保留完整同步检查 |
 | servo_joint(q) | 单次高跟随完全透传；不等待到位；需要 Servo 会话及全部使能 |
 | end_servo / stop | 请求 rm_set_arm_stop，再轮询无规划及 50 ms 关节静止窗口；成功后退出 Servo，不掉使能；不是硬件急停 |
+
+表中 TCP 和控制操作适用于默认控制模式。只读模式下没有活跃 Servo，`end_servo()` 为无操作。
+需要法兰相对于基座的位姿时，通过公共接口读取 `q = robot.get_joint()`，再计算
+`RM65Kinematics(model).forward(q)`，结果为 `T_base_flange`，与控制器工具/工作坐标系配置无关。
+`RobotArm.get_pose()` 的 TCP 语义不变，不将模型法兰位姿混入 TCP 返回值。
 
 公共 interface.py 签名不变。API2 速度参数只接受 1–100 整数，因此本实现显式拒绝小数百分比，
 避免静默取整改变用户请求；这是相较公共浮点百分比契约的厂商限制。
@@ -51,11 +59,30 @@ SDK 来源、原生库及进程初始化见 [供应商说明](../vendor/realman/
 
 `rm_movej/rm_movej_p` 固定 `r=0, connect=0, block=1`，使用三线程模式的阻塞语义。
 servo 使用 `rm_movej_canfd(..., True, 0, 0, 0)`。
+具体适配器的 `servo_joint(q, *, deadline=None)` 可接收主机单调时钟的绝对截止时间；
+在使能/坐标系查询前后检查，超时不发送新的透传目标。默认省略时保持原调用行为，
+公共 `RobotArm` 接口签名不变。已经发出的 SDK 调用仍由其自身通信超时约束。
 适配器按第三代文档的 200 Hz 上限保守限制周期，即使新型号 SDK 描述支持更高频率也不自动放宽。
 关节目标校验官方位置范围；move_pose 的可达性和规划限位由控制器处理。
 
-读取 TCP 和每次运动前检查工具/工作坐标系，连接期间不允许改变 TCP 偏置。
+同步模式读取 TCP 和每次运动前检查工具/工作坐标系，连接期间不允许改变 TCP 偏置。
 工具变换是法兰到 TCP；算法需要同一工具时应传入与实机匹配的 tool_transform。
+
+`start_servo(realtime=True, feedback_ip=None, feedback_port=8089, feedback_max_age=.02, ...)`
+在启动时保存原 UDP 配置，注册进程全局回调，临时设置 5 ms 主动上报并等待有效首帧。
+控制期间 get_joint/get_pose/servo_joint 使用同一最新缓存，避免控制周期内的阻塞 TCP 查询。
+UDP 验证来源、使能、解析及控制器/关节故障、空闲/关节透传状态；采用主机接收时间检查过期，
+并将反馈 TCP 与 FK(q)@启动时工具变换比较。允许的误差默认 3 mm、0.02 rad，可由工作流传入。
+坐标系名称仍在连接和启动时检查；UDP 不包含名称，仅变换相同的改名不能检测。
+所有反馈模式均检查高跟随发送调用间隔不超过 10 ms，不通过放宽周期超时继续使用旧指令。
+停止确认后恢复原 UDP 配置，恢复失败不删除连接，保留状态供重试。
+SDK 回调对象在进程生命周期内保持存活，进程内同时只允许一个此类 UDP 会话。
+SDK 配置和命令仍由调用方串行调用；回调仅向带锁缓存写入数据，不发送机器人命令。
+
+当前工作流选择 `realtime=False, tcp_feedback=True`：不配置/等待 UDP，每步只调用
+`rm_get_joint_degree`，发送前复用本步关节反馈并检查20 ms年龄，避免重复查询使能/帧/完整状态。
+TCP 年龄包含请求往返时间。完整故障/TCP 一致性、逐轴使能和坐标系名称在启动时验证；
+周期中保留SDK读取/发送返回码、关节限位及工作流运动/外力/跟踪/超时检查。
 
 ## 6. 状态、生命周期与并发
 
@@ -75,7 +102,7 @@ stop 逐次查询规划状态和实际关节角，要求无规划且连续至少
 ## 7. 配置与平台兼容
 
 项目环境为 Robot_env / CPython 3.12 x64。型号参数见
-[rm65.json](../modules/robot_arm/configs/rm65.json)。IP、工具名、工作系均需按现场配置。
+[rm65.json](../modules/robot_arm/configs/rm65.json)。IP、型号需符合实机；控制模式的工具名、工作系还需按现场配置。
 state_timeout 是轮询确认窗口，不会覆盖 SDK 底层每次通信本身的超时。
 停止确认包含 50 ms 静止窗口，因此构造时拒绝 state_timeout ≤ 0.05 s；还应为网络往返留出余量。
 停止指令已发送但尚未确认时，禁止任何新运动；只允许停止、结束会话、断开等清理重试。
@@ -96,6 +123,25 @@ from modules.robot_arm import RealManRobotArm
 robot = RealManRobotArm('192.168.1.18', model='RM65-B', tool_name='Arm_Tip')
 # 实机操作前确认型号、工具、网络和现场，再显式调用 connect()/enable()。
 ```
+
+法兰计算使用只读连接，无需工具名：
+
+```python
+from modules.algorithm import RM65Kinematics
+from modules.robot_arm.interface import RobotArm
+
+robot: RobotArm = RealManRobotArm('192.168.1.18', model='RM65-B', read_only=True)
+try:
+    robot.connect()
+    q = robot.get_joint()
+    T_base_flange = RM65Kinematics('RM65-B').forward(q)
+finally:
+    robot.disconnect()
+```
+
+命令行入口见 [arm_test.py](../examples/arm_test.py)；其输出来自关节反馈和模型正解，不是控制器 TCP 位姿。
+JSON 字段 `position_base_flange_m` 单独给出法兰中心相对基座的 `x`、`y`、`z`，
+单位为米；与同次关节反馈计算出的 `T_base_flange` 平移列一致。
 
 ## 10. 已知限制与扩展方向
 

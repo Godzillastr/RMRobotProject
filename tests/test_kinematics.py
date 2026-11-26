@@ -75,6 +75,23 @@ class RM65KinematicsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             model.forward(upper + 1e-6)
 
+    def test_combined_forward_and_jacobian_match_independent_reference(self):
+        model = RM65Kinematics('RM65-B')
+        joint = np.array([.2, -.4, .5, .3, -.6, .7])
+        tool = np.eye(4)
+        tool[:3, :3] = Rotation.from_euler('y', .23).as_matrix()
+        tool[:3, 3] = [.08, -.03, .12]
+        pose, jacobian = model.forward_and_jacobian(joint, tool_transform=tool)
+        np.testing.assert_allclose(pose, reference_forward(joint) @ tool, atol=1e-14)
+        step = 1e-6
+        expected = np.empty((6, 6))
+        for i, perturbation in enumerate(np.eye(6) * step):
+            plus = reference_forward(joint + perturbation) @ tool
+            minus = reference_forward(joint - perturbation) @ tool
+            expected[:3, i] = (plus[:3, 3] - minus[:3, 3]) / (2 * step)
+            expected[3:, i] = Rotation.from_matrix(plus[:3, :3] @ minus[:3, :3].T).as_rotvec() / (2 * step)
+        np.testing.assert_allclose(jacobian, expected, atol=1e-9)
+
     def test_rejects_unknown_model_and_invalid_inputs(self):
         with self.assertRaises(ValueError):
             RM65Kinematics("RM65")

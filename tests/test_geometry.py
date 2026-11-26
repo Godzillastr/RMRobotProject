@@ -7,6 +7,7 @@ import numpy as np
 from modules.algorithm.geometry import (
     SO3_to_euler,
     SO3_to_rotvec,
+    check_SO3,
     check_SE3,
     euler_to_SO3,
     rotvec_to_SO3,
@@ -66,3 +67,18 @@ class GeometryTests(unittest.TestCase):
                     check_SE3(invalid)
         with self.assertRaises(ValueError):
             check_SE3(np.eye(4, dtype=complex))
+
+    def test_rotation_tolerance_matches_original_zero_relative_tolerance(self):
+        rng = np.random.default_rng(26)
+        for magnitude in (0., 1e-9, 4e-8, 1e-7, 2e-7):
+            for _ in range(30):
+                rotation = euler_to_SO3(rng.uniform(-3, 3, 3))
+                rotation += rng.normal(size=(3, 3)) * magnitude
+                expected = (np.all(np.abs(rotation) <= 1 + 1e-7)
+                    and np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-7, rtol=0)
+                    and np.isclose(np.linalg.det(rotation), 1, atol=1e-7, rtol=0))
+                if expected:
+                    np.testing.assert_array_equal(check_SO3(rotation), rotation)
+                else:
+                    with self.assertRaises(ValueError):
+                        check_SO3(rotation)

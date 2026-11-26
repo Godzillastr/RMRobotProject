@@ -69,8 +69,10 @@ class AdmittanceController:
                               target_acceleration=target_acceleration)
 
     def _step(self, joint, measured_wrench, target_pose, **kwargs):
-        current_pose = self.forward(joint)
-        jacobian = self._kinematics.jacobian_geometric(joint, tool_transform=self._tool)
+        self._check_joints(joint)
+        # joint 是上一条成功发送的目标关节角；J 将关节速度映射为基座系六维速度。
+        current_pose, jacobian = self._kinematics.forward_and_jacobian(joint, tool_transform=self._tool)
+        current_pose = check_SE3(current_pose)
         try:
             condition = np.linalg.cond(jacobian)
         except np.linalg.LinAlgError as exc:
@@ -79,11 +81,13 @@ class AdmittanceController:
             raise AdmittanceError("几何雅可比奇异或条件数超过 1e8")
 
         # 控制器持有锁并独占导纳模型，全部关节检查通过后才提交导纳状态。
+        # 先由六维外力得到导纳速度 v；当前工作流 K=0，方程为 M*v_dot + D*v = F。
         result = self._admittance._propose_step(
             measured_wrench, target_pose, command_pose=current_pose, **kwargs
         )
         try:
             with np.errstate(over="raise", invalid="raise"):
+                # J*q_dot = v：将导纳的线/角速度换成六个关节的速度，单位 rad/s。
                 joint_velocity = np.linalg.solve(jacobian, result.velocity)
                 if not np.isfinite(joint_velocity).all():
                     raise AdmittanceError("关节速度包含非有限数值")
@@ -91,6 +95,7 @@ class AdmittanceController:
                     raise JointVelocityLimitError(
                         f"关节速度超过 ±{self._max_joint_speed} rad/s，指令为 {joint_velocity}"
                     )
+                # dq = q_dot*dt；SDK 最终接收 next_joint 这个绝对角度目标，而不是 dq。
                 next_joint = joint + joint_velocity * self._dt
                 command_pose = self.forward(next_joint)
         except (FloatingPointError, np.linalg.LinAlgError) as exc:

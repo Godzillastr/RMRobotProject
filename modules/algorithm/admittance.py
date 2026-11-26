@@ -96,6 +96,7 @@ class AdmittanceModel:
                     force - desired + feedforward + self._damping * (velocity_target - self._velocity)
                     + self._stiffness * error
                 ) / self._mass
+                # 当前工作流 K=0、期望速度/力为0：a=(F-D*v)/M，再积分得到六维速度。
                 velocity = self._velocity + acceleration * self._dt
                 self._check_velocity(velocity)
                 pose = np.eye(4)

@@ -2,7 +2,7 @@
 
 睿尔曼 RM65 机械臂、GaiaHand20 机械手、坤维 KWR57 RS485 六维力传感器与大白 RGBD 相机的 Python 功能包。
 沿用法奥项目的机器人/传感器公共接口和完整相机模块，提供固定 M/D/K 六维导纳控制。
-不包含能量观测器、阻尼自适应、人体识别、相机标定或原项目实验工作流。
+提供独立的固定参数导纳拖动工作流；不包含能量观测器、阻尼自适应、人体识别或相机标定。
 
 本文是整个项目的入口，包含文件架构、模块关系、环境和测试方式。
 快速定位：[文件架构](#项目结构与调用关系) · [环境准备](#环境准备) ·
@@ -23,6 +23,8 @@ RMRobotProject/
 ├── scripts/
 │   └── check_environment.py          # 检查 Python、依赖和三个原生 SDK 导入
 ├── examples/
+│   ├── arm_test.py                  # 通过 RobotArm 接口读取关节角，计算基座到法兰位姿
+│   ├── arm_movej_test.py            # SDK 单次 MoveJ 测试；目标在 main 中设置，默认仅预览
 │   ├── gaia_basic.py                # 基础控制和两个回零；默认仅预览
 │   └── gaia_replay.py               # 旧项目轨迹校验/回放；默认离线
 ├── modules/                          # 自有功能代码
@@ -49,8 +51,14 @@ RMRobotProject/
 │       ├── __init__.py               # 算法公共导入入口
 │       ├── admittance.py            # 固定 M/D/K 六维导纳模型与结果
 │       ├── admittance_controller.py # 将导纳速度转为关节目标，检查限位
+│       ├── force_compensation.py    # 力坐标/力臂变换及静态工具重力补偿
 │       ├── geometry.py              # SE(3)、旋转和有限实数校验
 │       └── kinematics.py            # RM65 正运动学与几何雅可比
+├── workflow/
+│   ├── human_robot_interaction.py    # 固定 M/D、K=0 六自由度导纳；默认离线
+│   ├── interaction_config.py        # 参数和积分稳定条件校验
+│   ├── configs/human_robot_interaction.json
+│   └── README.md                    # 运行、安装变换、限制和记录说明
 ├── vendor/                           # SDK 源码、加载包装和来源资料；二进制在本机补齐
 │   ├── __init__.py
 │   ├── realman/
@@ -93,6 +101,7 @@ RMRobotProject/
 │       └── manuals/                 # 相机硬件及 Orbbec SDK PDF 存放处
 ├── tests/                            # 正式离线测试及验证说明
 │   ├── README.md                    # 覆盖范围、验证记录和真机验收边界
+│   ├── test_arm_example.py          # 机械臂示例导入、参数与连接清理的离线测试
 │   ├── test_gaia.py                 # 控制、两个回零和后台发送失败
 │   ├── test_gaia_trajectory.py      # 轨迹校验、时轴、取消与报告
 │   ├── test_gaia_examples.py        # CLI 离线预览与 SDK 原件校验
@@ -194,12 +203,46 @@ result = model.step([0, 0, 2, 0, 0, 0], T)
 print(result.pose)
 ```
 
-机械臂使用 `RealManRobotArm(ip, model='RM65-B', tool_name='现场工具名')`；
-IP、型号和工具必须符合实机，connect 不自动使能或改变坐标系。
-公开关节角 rad、TCP 位置 m、位姿为 4×4 T_base_tcp；默认工作系名称 Base，且必须与基座重合。
+机械臂控制使用 `RealManRobotArm(ip, model='RM65-B', tool_name='现场工具名')`；
+控制时 IP、型号和工具必须符合实机，connect 不自动使能或改变坐标系。
+公开关节角 rad，控制模式的 `get_pose()` 返回 4×4 T_base_tcp，位置单位 m；
+控制模式默认工作系名称 Base，且必须与基座重合。
 控制失败通过 RobotArmError 上报，不将厂商非零错误码当作成功。
 API2 定位速度只接受 1–100 的整数百分比。四代控制器返回 6F/6F-V 但无法区分物理末端时，
 适配器拒绝连接以避免误配 MDH 长度；具体兼容范围见机械臂设计说明。
+
+仅计算法兰相对于基座的位姿时，不需要工具名或 TCP 参数。
+示例通过 `modules/robot_arm/interface.py` 的 `RobotArm` 接口读取关节角，再用对应型号的正运动学计算。
+在激活 `Robot_env` 后执行以下任一命令，IP 和型号需与实机一致（端口默认 `8080`）：
+
+```bash
+python -B examples/arm_test.py --ip 192.168.1.18 --model RM65-B
+python -B -m examples.arm_test --ip 192.168.1.18 --model RM65-B
+```
+
+`RobotArm` 是抽象接口，示例使用 `RealManRobotArm(..., read_only=True)`，
+通过 `connect()`、`get_joint()`、`disconnect()` 读取状态，不直接调用厂商 SDK。
+只读模式不读取或校验工具/工作坐标系，拒绝 TCP 查询、使能和运动操作，仍校验实机型号。
+输出为 JSON：`joint_rad` 是六个关节角（rad），`T_base_flange` 是
+`RM65Kinematics(model).forward(joint)` 计算出的 4×4 法兰位姿矩阵，平移部分单位为 m。
+这是关节反馈与 MDH 模型的正运动学结果，准确性取决于型号、关节零位和模型参数。
+不要求另行安装 `Robotic_Arm` 包；需先按 [SDK 补齐说明](docs/sdk_setup.md) 准备本机原生库。
+示例不使能、不运动、不切换工具或工作坐标系，正常与异常退出均尝试释放有效连接。
+导入示例或执行 `--help` 不连接设备。返回码 `0` 表示法兰计算及连接释放成功，`1` 表示配置/SDK/连接/读取/计算/清理失败，
+`2` 表示命令行参数错误；查询成功不代表运动功能已验证。
+
+单次测试 SDK 的 `rm_movej()` 使用 [arm_movej_test.py](examples/arm_movej_test.py)：
+
+```bash
+python examples/arm_movej_test.py
+```
+
+目标是 `main()` 中的 `target_joint_rad`，已填写本次给定的六个弧度值。
+默认 `hardware=False` 仅打印目标弧度、转换后的角度和模型法兰位置；实际测试时
+确认参数后改为 `hardware=True`，以 `move_velocity=20`（20%）做一次阻塞 MoveJ。
+脚本按需使能，重新读取实际关节角并检查每轴偏差不超过 `joint_tolerance_deg=0.1°`，
+正常完成后释放连接，保持使能；运动失败或中断先请求停止并确认。
+直接使用关节目标，不要求工具名称或数字工具号，也不修改工具/工作坐标系。
 
 传感器使用 `KunweiForceSensor(serial_port='实际串口')`，显式 initialize 后读取。
 输出为传感器坐标系六维 `[Fx,Fy,Fz,Mx,My,Mz]`，单位 N、N·m。
@@ -231,6 +274,18 @@ python -B -m unittest discover -s tests -p 'test_*.py' -v
 
 默认测试不连接任何硬件；模拟通信、数值与文件校验的覆盖范围及真机验收边界见
 [tests/README.md](tests/README.md)。离线通过不代表设备已实测或保证实时频率。
+
+固定参数导纳拖动入口：
+
+```bash
+python workflow/human_robot_interaction.py
+```
+
+所有运行参数在 `main()` 开头直接修改；默认 `hardware=False` 只做离线检查，
+实际运行时填好 `tool_name` 并改为 `hardware=True`。按需使能后以 20% 速度
+MoveJ 到 main 中的初始关节目标，等待 5 秒并校验到位，再采集 100 帧软件置零，
+最后以固定 M/D、K=0 做六自由度导纳；
+具体安装参数、坐标系、退出行为和记录格式见 [workflow/README.md](workflow/README.md)。
 
 ## 设计文档
 

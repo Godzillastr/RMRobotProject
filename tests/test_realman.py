@@ -57,7 +57,7 @@ class FakeSDK:
                                           'err': {'err_len': 0, 'err': []}}
 
     def rm_get_joint_degree(self):
-        return 0, self.joint.copy()
+        return self.codes.get('joint', 0), self.joint.copy()
 
     def rm_movej(self, joint, v, r, connect, block):
         self.calls.append(('movej', joint, v, r, connect, block))
@@ -216,6 +216,96 @@ class RealManTests(unittest.TestCase):
             with self.subTest(period=period), self.assertRaises(ValueError):
                 self.robot.start_servo(period=period)
 
+    def test_tcp_high_follow_rejects_late_send_without_udp(self):
+        from modules.robot_arm import realman
+        from test_human_robot_interaction import Clock
+        clock = Clock()
+        with patch.object(realman, 'time', clock):
+            self.connected(True)
+            self.robot.start_servo(period=.005)
+            self.robot.servo_joint([0]*6)
+            clock.sleep(.025)
+            with self.assertRaisesRegex(self.error, '10 ms|高跟随'):
+                self.robot.servo_joint([0]*6)
+            self.assertEqual(sum(c[0] == 'canfd' for c in self.sdk.calls), 1)
+            self.robot.stop()
+
+    def test_tcp_feedback_age_over_twenty_ms_does_not_block_send(self):
+        from modules.robot_arm import realman
+        from test_human_robot_interaction import Clock
+        from test_kinematics import reference_forward
+        q = np.array([.2, -.4, .5, .3, -.6, .7])
+        pose = reference_forward(q)
+        pose[:3, 3] += pose[:3, :3] @ [0, 0, .05]
+        self.sdk.joint = np.rad2deg(q).tolist()
+        self.sdk.pose = [*pose[:3, 3], *Rotation.from_matrix(pose[:3, :3]).as_euler('xyz')]
+        clock = Clock()
+        with patch.object(realman, 'time', clock):
+            self.connected(True)
+            self.robot.start_servo(period=.005, tcp_feedback=True)
+            self.robot.get_joint()
+            clock.sleep(.021)
+            self.robot.servo_joint(q)
+            self.assertEqual(sum(c[0] == 'canfd' for c in self.sdk.calls), 1)
+            self.robot.stop()
+
+    def test_tcp_error_does_not_leave_usable_previous_feedback(self):
+        from test_kinematics import reference_forward
+        q = np.array([.2, -.4, .5, .3, -.6, .7])
+        pose = reference_forward(q)
+        pose[:3, 3] += pose[:3, :3] @ [0, 0, .05]
+        self.sdk.joint = np.rad2deg(q).tolist()
+        self.sdk.pose = [*pose[:3, 3], *Rotation.from_matrix(pose[:3, :3]).as_euler('xyz')]
+        self.connected(True)
+        self.robot.start_servo(period=.005, tcp_feedback=True)
+        self.robot.get_joint()
+        self.sdk.codes['joint'] = -2
+        with self.assertRaises(self.error):
+            self.robot.get_joint()
+        with self.assertRaises(self.error):
+            self.robot.servo_joint(q)
+        self.assertFalse(any(c[0] == 'canfd' for c in self.sdk.calls))
+        self.sdk.codes['joint'] = 0
+        self.robot.stop()
+
+    def test_tcp_servo_session_only_reads_joint_degree(self):
+        self.connected(True)
+        self.robot.start_servo(period=.008, tcp_feedback=True)
+        with patch.object(self.sdk, 'rm_get_current_arm_state', side_effect=AssertionError('禁止全状态查询')):
+            np.testing.assert_allclose(self.robot.get_joint(), np.deg2rad(self.sdk.joint))
+            self.robot.servo_joint([0.] * 6)
+        self.assertEqual(self.sdk.calls[-1], ('canfd', [0.] * 6, True, 0, 0, 0))
+        self.robot.stop()
+
+    def test_command_only_servo_skips_feedback_but_keeps_send_interval_guard(self):
+        from modules.robot_arm import realman
+        from test_human_robot_interaction import Clock
+        clock = Clock()
+        with patch.object(realman, 'time', clock):
+            self.connected(True)
+            self.robot.start_servo(period=.008, command_only=True)
+            with patch.object(self.sdk, 'rm_get_joint_degree', side_effect=AssertionError('禁止关节查询')), \
+                 patch.object(self.sdk, 'rm_get_current_arm_state', side_effect=AssertionError('禁止状态查询')), \
+                 patch.object(self.sdk, 'rm_get_joint_en_state', side_effect=AssertionError('禁止使能查询')), \
+                 patch.object(self.sdk, 'rm_get_current_tool_frame', side_effect=AssertionError('禁止工具查询')):
+                for _ in range(5):
+                    self.robot.servo_joint([0.] * 6)
+                    clock.sleep(.008)
+                clock.sleep(.003)
+                with self.assertRaisesRegex(self.error, '10 ms'):
+                    self.robot.servo_joint([0.] * 6)
+            self.assertEqual(sum(c[0] == 'canfd' for c in self.sdk.calls), 5)
+            self.robot.stop()
+            self.assertFalse(self.robot._command_only)
+
+    def test_command_only_servo_rejects_conflicting_feedback_modes(self):
+        self.connected(True)
+        for options in ({'tcp_feedback': True}, {'realtime': True}, {'command_only': 1}):
+            settings = dict(command_only=True)
+            settings.update(options)
+            with self.subTest(settings=settings), self.assertRaises(ValueError):
+                self.robot.start_servo(period=.008, **settings)
+
     def test_move_is_rejected_during_servo(self):
         self.connected(True)
         self.robot.start_servo(period=.01)
@@ -262,10 +352,35 @@ class RealManTests(unittest.TestCase):
 
     def test_controller_fault_is_not_reported_as_valid_feedback(self):
         self.connected()
-        with patch.object(self.sdk, 'rm_get_current_arm_state', return_value=(0, {
-                'joint':[0]*6, 'pose':[0]*6, 'err':{'err_len':1, 'err':['100']}})):
-            with self.assertRaises(self.error):
-                self.robot.get_joint()
+        for codes in (['100'], ['0', '100'], [0, 100], ['unknown']):
+            with self.subTest(codes=codes), patch.object(
+                    self.sdk, 'rm_get_current_arm_state', return_value=(0, {
+                        'joint': [0]*6, 'pose': [0]*6,
+                        'err': {'err_len': len(codes), 'err': codes}})):
+                with self.assertRaises(self.error):
+                    self.robot.get_joint()
+
+    def test_zero_error_codes_are_valid_feedback(self):
+        self.connected()
+        for codes in ([], ['0'], [0], ['0', '0']):
+            with self.subTest(codes=codes), patch.object(
+                    self.sdk, 'rm_get_current_arm_state', return_value=(0, {
+                        'joint': [0, 30, -45, 0, 90, 180], 'pose': [0]*6,
+                        'err': {'err_len': len(codes), 'err': codes}})):
+                np.testing.assert_allclose(
+                    self.robot.get_joint(), [0, np.pi/6, -np.pi/4, 0, np.pi/2, np.pi])
+
+    def test_malformed_error_data_is_not_reported_as_valid_feedback(self):
+        self.connected()
+        errors = (None, {}, {'err_len': 1, 'err': []}, {'err_len': 0, 'err': ['100']},
+                  {'err_len': 1, 'err': '0'}, {'err_len': True, 'err': ['0']},
+                  {'err_len': 1, 'err': [False]}, {'err_len': 1, 'err': [0.0]})
+        for err in errors:
+            with self.subTest(err=err), patch.object(
+                    self.sdk, 'rm_get_current_arm_state', return_value=(0, {
+                        'joint': [0]*6, 'pose': [0]*6, 'err': err})):
+                with self.assertRaises(self.error):
+                    self.robot.get_joint()
 
     def test_sdk_transport_exception_is_kept_in_exception_chain(self):
         self.connected()
@@ -349,6 +464,43 @@ class RealManTests(unittest.TestCase):
         self.assertFalse(self.sdk.deleted)
         self.robot.stop()
 
+    def test_stop_timeout_reports_nonidle_trajectory_and_query_latency(self):
+        from modules.robot_arm import realman
+        from test_human_robot_interaction import Clock
+        clock = Clock()
+        query = self.sdk.rm_get_arm_current_trajectory
+
+        def delayed_query():
+            clock.sleep(.015)
+            return query()
+
+        with patch.object(realman, 'time', clock):
+            self.connected(True)
+            self.sdk.trajectory_type = 1
+            with patch.object(self.sdk, 'rm_get_arm_current_trajectory', side_effect=delayed_query):
+                with self.assertRaisesRegex(self.error, '规划类型=1.*最慢查询=15.000 ms'):
+                    self.robot.stop()
+            self.sdk.trajectory_type = 0
+            self.robot.stop()
+
+    def test_stop_timeout_reports_joint_window_drift(self):
+        from modules.robot_arm import realman
+        from test_human_robot_interaction import Clock
+        clock = Clock()
+        samples = 0
+
+        def drifting_joint():
+            nonlocal samples
+            samples += 1
+            return 0, [samples * .002] * 6
+
+        with patch.object(realman, 'time', clock):
+            self.connected(True)
+            with patch.object(self.sdk, 'rm_get_joint_degree', side_effect=drifting_joint):
+                with self.assertRaisesRegex(self.error, '规划类型=0.*窗口关节变化=0.002000 deg'):
+                    self.robot.stop()
+            self.robot.stop()
+
     def test_short_confirmation_timeout_is_rejected_at_construction(self):
         from modules.robot_arm import RealManRobotArm
         for timeout in (.02,.05):
@@ -386,6 +538,54 @@ class RealManTests(unittest.TestCase):
         with patch.object(self.sdk, 'rm_get_joint_degree', side_effect=delayed):
             with self.assertRaises(self.error):
                 self.robot.stop()
+
+
+class ReadOnlyTests(unittest.TestCase):
+    def setUp(self):
+        from modules.robot_arm.realman import RealManRobotArm
+        from modules.robot_arm.interface import RobotArmError
+        self.robot_type = RealManRobotArm
+        self.error = RobotArmError
+        self.sdk = FakeSDK()
+        loader = patch('modules.robot_arm.realman.create_robot', return_value=self.sdk)
+        loader.start()
+        self.addCleanup(loader.stop)
+
+    def test_read_only_can_read_joint_without_tool_or_base_work_frame(self):
+        robot = self.robot_type('192.0.2.1', model='RM65-B', read_only=True)
+        with patch.object(self.sdk, 'rm_get_current_tool_frame', side_effect=AssertionError('工具读取')):
+            with patch.object(self.sdk, 'rm_get_current_work_frame', side_effect=AssertionError('工作系读取')):
+                robot.connect()
+                np.testing.assert_allclose(robot.get_joint(), np.deg2rad([0, 30, -45, 0, 90, 180]))
+        robot.disconnect()
+        self.assertTrue(self.sdk.deleted)
+
+    def test_read_only_rejects_tcp_queries_and_control_before_sending(self):
+        robot = self.robot_type('192.0.2.1', model='RM65-B', read_only=True)
+        robot.connect()
+        actions = [robot.get_pose, robot.enable, robot.disable, robot.stop,
+                   lambda: robot.move_joint([0] * 6), lambda: robot.move_pose(np.eye(4)),
+                   lambda: robot.start_servo(period=.01), lambda: robot.servo_joint([0] * 6)]
+        for action in actions:
+            with self.subTest(action=action), self.assertRaises(self.error):
+                action()
+        self.assertEqual(self.sdk.enabled, [0] * 6)
+        self.assertEqual(self.sdk.calls, [('connect', '192.0.2.1', 8080)])
+        robot.disconnect()
+
+    def test_read_only_still_checks_physical_robot_model(self):
+        robot = self.robot_type('192.0.2.1', model='RM65-B', read_only=True)
+        self.sdk.info['force_type'] = '6FB'
+        with self.assertRaises(self.error):
+            robot.connect()
+        self.assertTrue(self.sdk.deleted)
+
+    def test_control_mode_still_requires_explicit_tool_name(self):
+        with self.assertRaises(ValueError):
+            self.robot_type('192.0.2.1', model='RM65-B')
+        with self.assertRaises(ValueError):
+            self.robot_type('192.0.2.1', model='RM65-B', tool_name='tool', read_only='false')
+        self.assertEqual(self.sdk.calls, [])
 
 
 if __name__ == '__main__':

@@ -49,6 +49,14 @@
 
 ## 9. 简单示例
 
+固定 M/D、K=0 的六自由度真实设备工作流见
+[workflow/README.md](../workflow/README.md) 和
+[human_robot_interaction.py](../workflow/human_robot_interaction.py)。默认只离线检查，
+参数直接在 `main()` 开头修改，实际连接通过 `hardware=True` 启动；启动软件置零、力变换/重力补偿、周期调度、
+实际状态检查和退出记录由工作流负责。
+工作流先按需使能，以 20% 速度 MoveJ 到配置初始关节目标，等待 5 秒，核对
+实际关节角及控制器 TCP 到位后才进行软件置零和导纳控制；位置参数在 main 中设置。
+
 ```python
 import numpy as np
 
