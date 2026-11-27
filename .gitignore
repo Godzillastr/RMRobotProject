@@ -65,8 +65,11 @@ Thumbs.db
 *.lib
 *.exe
 *.msi
+*.pdf
+*.png
 
 # SDK 二进制、解包资源和原厂 PDF 在本机补齐，步骤见 docs/sdk_setup.md
 /vendor/gaia/packages/
 /vendor/gaia/sdk/
 /vendor/**/manuals/*.pdf
+

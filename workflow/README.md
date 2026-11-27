@@ -41,7 +41,7 @@ duration = 10.0
 ```python
 robot_ip = '192.168.1.19'
 serial_port = '/dev/ttyUSB0'
-dt = 0.008
+dt = 0.005
 duration = 30.0
 mass = [5.0, 5.0, 5.0, 0.02, 0.02, 0.02]
 damping = [100.0, 100.0, 100.0, 0.4, 0.4, 0.4]
@@ -80,7 +80,7 @@ sensor_z_rotation_deg = 0.0
 | `sensor_to_tcp` | `T_tcp_sensor`，当前按传感器原点在法兰 +Z 约 0.05 m、三轴同向配置 |
 | `gravity_base` | 基座系工具重力向量，单位 N；按用户要求暂设 `[0,0,0]` |
 | `com_sensor` | 传感器原点到工具质心的向量，传感器系表达，m；暂设零 |
-| `dt` / `duration` | 当前 0.008 s（125 Hz）/ 60 s；dt 限制为 0.005–0.010 s |
+| `dt` / `duration` | 当前 0.005 s（200 Hz）/ 60 s；dt 限制为 0.005–0.010 s |
 | `robot_realtime_feedback` | 当前默认 False；循环只用 rm_get_joint_degree 读关节，再调用 rm_movej_canfd；不配置 UDP |
 | `robot_feedback_ip` / `robot_feedback_port` | 本机接收 IP 自动按到机械臂的路由选择 / UDP 8089；IP 可在 main 指定 |
 | `robot_feedback_max_age` / `robot_feedback_timeout` | 仅 UDP 模式：反馈年龄上限 0.02 s / 首帧等待 2 s；TCP 不检查反馈年龄 |
@@ -134,10 +134,10 @@ UDP 每帧验证来源、解析状态、六轴使能、关节/控制器故障以
 UDP 超过 20 ms 未收到新数据会拒绝下发；任何已报告故障闭锁至退出会话。
 接收时间是主机回调时间，不是设备采样时间；缓存可能重复读取，不保证每周期得到新帧。
 
-主机目标周期当前为 8 ms（125 Hz），高跟随的 10 ms 间隔上限仍保留。两条高跟随发送
+主机目标周期当前为 5 ms（200 Hz），高跟随的 10 ms 间隔上限仍保留。两条高跟随发送
 调用之间超过 10 ms 时，不再恢复下发，直接报错并由工作流停止、保存记录。
 `max_cycle_time=0.05 s` 是额外的整步超时，不能用于放宽上述高跟随限制。
-Python、SDK 和普通操作系统不保证硬实时；离线测试不能证明实机达到 125 Hz。
+Python、SDK 和普通操作系统不保证硬实时；离线测试不能证明实机达到 200 Hz。
 已经进入 SDK 的发送调用无法由发送前检查取消，异常时仍执行停止清理。
 
 ## 记录

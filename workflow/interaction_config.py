@@ -31,7 +31,7 @@ class InteractionConfig:
     sensor_baudrate: int = 460800
     sensor_timeout: float = .05
     sensor_frequency: float = 245.
-    dt: float = .008
+    dt: float = .005
     duration: float = 60.
     initial_joint_rad: object = field(default_factory=lambda: [
         0.011658799103716498, -0.014852752125886447, 0.9682912173118308,
