@@ -144,31 +144,46 @@ class GaiaHand:
             if motor_id < 16:
                 time.sleep(.08)
 
+    def enable_broadcast(self):
+        """提交全手广播使能，运动前仍需读取实测状态。"""
+        self._enabled.clear()
+        self._submitted(self._connected().enable_all_motors_broadcast(True), '全手使能')
+
     def disable(self):
         self._enabled.clear()
         self._submitted(self._connected().enable_all_motors_broadcast(False), '全手下使能')
         for motor_id in range(1, 17):
             self._wait_motor(motor_id, False)
 
+    def get_motor_statuses(self):
+        """读取 16 轴实测状态，并从完整反馈刷新本会话的使能记录。"""
+        self._enabled.clear()
+        statuses = {motor_id: self.get_motor_status(motor_id) for motor_id in range(1, 17)}
+        self._enabled = {motor_id for motor_id, status in statuses.items()
+                         if status['fsm_state'] == 7 and status['error_code'] == 0}
+        return statuses
+
     def is_enabled(self):
         """读取全部电机状态；反馈缺失抛异常，不能用本地缓存充当反馈。"""
-        ready = set()
-        self._enabled.clear()
-        for motor_id in range(1, 17):
-            status = self.get_motor_status(motor_id)
-            if status['fsm_state'] == 7 and status['error_code'] == 0:
-                ready.add(motor_id)
-        self._enabled = ready
-        return len(ready) == 16
+        self.get_motor_statuses()
+        return len(self._enabled) == 16
 
     def get_joint_positions(self):
         values = self._connected().get_joint_positions(sync=True, timeout=self.state_timeout)
+        if values is None:
+            raise HandError('读取关节位置失败：SDK 返回 None，缺少整手角度反馈。')
         try:
             q = np.asarray(values, dtype=float)
-            if q.shape != (16,) or not np.isfinite(q).all():
-                raise ValueError('缺少有限的 16 关节反馈')
         except (TypeError, ValueError) as exc:
-            raise HandError('读取关节位置失败') from exc
+            raise HandError('读取关节位置失败：SDK 角度反馈无法转换为数值。') from exc
+        if q.shape != (16,):
+            raise HandError(f'读取关节位置失败：需要 16 轴角度，实际形状 {q.shape}。')
+        # HandSDK 1.1.1 按电机 1–16 返回角度。关节与命令顺序以拇指 J1（电机 16）开头。
+        q = np.roll(q, 1)
+        missing = np.flatnonzero(~np.isfinite(q))
+        if missing.size:
+            joints = '、'.join(self.joint_names[i] for i in missing)
+            raise HandError(f'读取关节位置失败：以下关节缺少有效角度 {joints}。')
         return tuple(float(x) for x in q)
 
     def get_joint_limits(self):
@@ -192,14 +207,16 @@ class GaiaHand:
         self._submitted(self._connected().config_pos_lpf_lv(device_id=255, level=int(level)),
                         '位置滤波设置')
 
-    def move_joints(self, q, speed=1.):
-        """校验并提交 16 关节广播目标；成功返回不表示发送完成或到位。"""
+    def move_joints(self, q, speed=1., *, use_broadcast=True):
+        """校验并提交 16 关节目标；成功返回不表示发送完成或到位。"""
         device = self._connected()
         if len(self._enabled) != 16:
             raise HandError('请先 enable 并确认全部电机就绪')
+        if not isinstance(use_broadcast, bool):
+            raise ValueError('use_broadcast 必须为 bool')
         if (isinstance(speed, bool) or not isinstance(speed, numbers.Real)
                 or not math.isfinite(speed) or speed != 1):
-            raise ValueError('广播位置命令不支持速度比例，仅接受 speed=1；该值不设置电机速度')
+            raise ValueError('回放位置命令仅接受 speed=1')
         try:
             q = np.asarray(q, dtype=float)
         except (TypeError, ValueError) as exc:
@@ -209,8 +226,9 @@ class GaiaHand:
         limits = np.asarray(self.get_joint_limits())
         if np.any(q < limits[:, 0]) or np.any(q > limits[:, 1]):
             raise ValueError('关节目标超出 SDK 当前限位')
-        self._monitor.expect_broadcast()
-        self._submitted(device.move_joints_pos(q.tolist(), speed=float(speed), use_broadcast=True),
+        # GaiaHand20 的位置命令使用两帧广播或 16 帧逐轴发送。
+        self._monitor.expect_positions(2 if use_broadcast else len(q))
+        self._submitted(device.move_joints_pos(q.tolist(), speed=float(speed), use_broadcast=use_broadcast),
                         '关节运动')
 
     def wait_commands(self, timeout=2.):

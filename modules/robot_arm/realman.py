@@ -13,6 +13,8 @@ from .realman_realtime import RealtimeFeedback
 
 logger = logging.getLogger(__name__)
 
+_STOP_STABILITY_TOLERANCE_DEG = .005
+
 
 class JointLimitError(RobotArmError):
     """目标关节角超出对应 RM65 型号的公开位置限制。"""
@@ -71,6 +73,7 @@ class RealManRobotArm(RobotArm):
         self._stopping = False
         self._realtime = None
         self._feedback_stamp = None
+        self._validated_udp_pose = None
         self._feedback_position_tolerance = .003
         self._feedback_rotation_tolerance = .02
         self._last_servo_sent_at = None
@@ -206,6 +209,18 @@ class RealManRobotArm(RobotArm):
     def is_enabled(self) -> bool:
         return all(self._enabled_flags())
 
+    def _trajectory_type(self, operation):
+        trajectory = self._call('rm_get_arm_current_trajectory')
+        if not isinstance(trajectory, dict) or type(trajectory.get('trajectory_type')) is not int:
+            raise RobotArmError(operation, 'SDK 返回无效轨迹状态')
+        self._check_code('rm_get_arm_current_trajectory', trajectory.get('return_code'))
+        return trajectory['trajectory_type']
+
+    def is_idle(self) -> bool:
+        """读取控制器是否无活动规划轨迹。"""
+        self._require_connected()
+        return self._trajectory_type('rm_get_arm_current_trajectory') == 0
+
     def _set_enabled(self, enabled):
         self._require_connected()
         self._require_control('enable' if enabled else 'disable')
@@ -276,8 +291,11 @@ class RealManRobotArm(RobotArm):
     def _feedback_state(self):
         q, values, stamp = self._realtime.snapshot()
         pose = self._matrix(values)
-        self._validate_feedback_pose(q, pose)
-        self._feedback_stamp = stamp
+        # snapshot 每次检查反馈的新鲜度和故障。位姿元组由接收端为每个 UDP 样本单独创建。
+        if values is not self._validated_udp_pose or stamp != self._feedback_stamp:
+            self._validate_feedback_pose(q, pose)
+            self._validated_udp_pose = values
+            self._feedback_stamp = stamp
         return q, pose
 
     def _validate_feedback_pose(self, q, pose):
@@ -390,6 +408,7 @@ class RealManRobotArm(RobotArm):
             raise RobotArmError('start_servo', 'Servo 会话已存在，请先 end_servo()')
         self._motion_ready()
         self._feedback_stamp = None
+        self._validated_udp_pose = None
         self._last_servo_sent_at = None
         self._feedback_position_tolerance = position_tolerance
         self._feedback_rotation_tolerance = rotation_tolerance
@@ -413,8 +432,11 @@ class RealManRobotArm(RobotArm):
                 raise
         self._servo_period = period
 
-    def servo_joint(self, q, *, deadline: float | None = None) -> None:
-        """发送透传目标；可选 deadline 是主机 monotonic 的绝对截止时间。"""
+    def servo_joint(self, q, *, deadline: float | None = None,
+                    timing: dict[str, float] | None = None) -> None:
+        """发送透传目标；deadline 和 timing 使用主机单调时钟，单位为秒。"""
+        if timing is not None:
+            timing['servo_begin'] = time.monotonic()
         q = self._joint_target(q)
         if self._servo_period is None:
             raise RobotArmError('servo_joint', '请先 start_servo(period=...)')
@@ -422,37 +444,63 @@ class RealManRobotArm(RobotArm):
             if isinstance(deadline, bool):
                 raise ValueError('deadline 必须为有限单调时钟时间')
             deadline = float(_finite_array(deadline, (), 'deadline'))
-        self._check_servo_time(deadline)
-        self._motion_ready(allow_servo=True)
+        self._check_servo_time(deadline, timing=timing, checkpoint='first_check')
+        try:
+            self._motion_ready(allow_servo=True)
+        finally:
+            if timing is not None:
+                timing['ready_end'] = time.monotonic()
         # 同步模式查询可能等待网络；UDP 模式检查最新缓存。两者均重查截止时间。
-        self._check_servo_time(deadline)
+        self._check_servo_time(deadline, timing=timing)
         self._may_be_moving = True
         self._last_servo_sent_at = time.monotonic()
-        self._status('rm_movej_canfd', np.rad2deg(q).tolist(), True, 0, 0, 0)
+        target_deg = np.rad2deg(q).tolist()
+        if timing is not None:
+            timing['send_mark'] = self._last_servo_sent_at
+            timing['sdk_start'] = time.monotonic()
+        try:
+            self._status('rm_movej_canfd', target_deg, True, 0, 0, 0)
+        finally:
+            if timing is not None:
+                timing['sdk_end'] = time.monotonic()
 
-    def _check_servo_time(self, deadline):
+    def _check_servo_time(self, deadline, *, timing=None, checkpoint='deadline_check'):
         now = time.monotonic()
+        if timing is not None:
+            timing[checkpoint] = now
         if (self._last_servo_sent_at is not None
                 and now - self._last_servo_sent_at > .01 + 1e-9):
             gap_ms = (now - self._last_servo_sent_at) * 1000
             raise RobotArmError('servo_joint', f'高跟随指令间隔超过 10 ms（实际={gap_ms:.3f} ms），'
                                '未发送透传目标')
         if deadline is not None and now >= deadline:
-            raise RobotArmError('servo_joint', '已超过控制周期截止时间，未发送透传目标')
+            late_ms = (now - deadline) * 1000
+            raise RobotArmError('servo_joint', f'已超过控制周期截止时间 {late_ms:.3f} ms，未发送透传目标')
 
-    def end_servo(self) -> None:
+    def end_servo(self, *, graceful=False) -> None:
+        """正常完成时可请求缓停，仍用关节反馈确认停止。"""
         if self._servo_period is not None:
-            self.stop()
+            if graceful:
+                try:
+                    self._stop('rm_set_arm_slow_stop')
+                except RobotArmError as error:
+                    logger.warning('缓停未获确认，改用轨迹急停：%s', error)
+                    self.stop()
+            else:
+                self.stop()
         elif self._realtime is not None:
             self._realtime.close()
             self._realtime = None
 
     def stop(self) -> None:
+        self._stop('rm_set_arm_stop')
+
+    def _stop(self, command) -> None:
         self._require_connected()
         self._require_control('stop')
         self._may_be_moving = True
         self._stopping = True
-        self._status('rm_set_arm_stop')
+        self._status(command)
         deadline = time.monotonic() + self._timeout
         previous = None
         stable_since = None
@@ -461,11 +509,7 @@ class RealManRobotArm(RobotArm):
         max_query_duration = 0.
         while True:
             query_started = time.monotonic()
-            trajectory = self._call('rm_get_arm_current_trajectory')
-            if (not isinstance(trajectory, dict)
-                    or type(trajectory.get('trajectory_type')) is not int):
-                raise RobotArmError('stop', 'SDK 返回无效轨迹状态')
-            self._check_code('rm_get_arm_current_trajectory', trajectory.get('return_code'))
+            trajectory_type = self._trajectory_type('stop')
             try:
                 joint = np.array(finite_vector(self._data('rm_get_joint_degree'), 6, 'SDK joint'))
             except ValueError as exc:
@@ -475,17 +519,16 @@ class RealManRobotArm(RobotArm):
             max_query_duration = max(max_query_duration, now - query_started)
             if now >= deadline:
                 delta = 0. if reference is None else float(np.max(np.abs(joint - reference)))
-                stable_ms = (0. if stable_since is None or trajectory['trajectory_type'] != 0
-                             or delta > .001 else (now - stable_since) * 1000)
+                stable_ms = (0. if stable_since is None or trajectory_type != 0
+                             or delta > _STOP_STABILITY_TOLERANCE_DEG else (now - stable_since) * 1000)
                 raise RobotArmError('stop', '停止状态确认超时，保留连接以便重试；'
-                    f"最近规划类型={trajectory['trajectory_type']}，窗口关节变化={delta:.6f} deg，"
+                    f'最近规划类型={trajectory_type}，窗口关节变化={delta:.6f} deg，'
                     f'连续稳定={stable_ms:.3f} ms，查询次数={sample_count}，'
                     f'最慢查询={max_query_duration * 1000:.3f} ms；'
-                    '判据：规划类型=0，连续50 ms窗口关节变化≤0.001 deg')
-            # 不经规划的透传也可能报告无规划，另外验证50ms窗口内所有角度
-            # 相对窗口起点不超过0.001度；使用新请求的数据，不重复读取缓存。
-            if trajectory['trajectory_type'] == 0:
-                if reference is None or np.any(np.abs(joint-reference) > .001):
+                    f'判据：规划类型=0，连续50 ms窗口关节变化≤{_STOP_STABILITY_TOLERANCE_DEG:g} deg')
+            # 不经规划的透传也可能报告无规划，因此还要用新反馈检查 50 ms 内的关节稳定性。
+            if trajectory_type == 0:
+                if reference is None or np.any(np.abs(joint-reference) > _STOP_STABILITY_TOLERANCE_DEG):
                     reference = joint
                     stable_since = now
                 elif previous is not None and now-stable_since >= .05:

@@ -147,17 +147,37 @@ class GaiaTests(unittest.TestCase):
         with self.assertRaises(self.api.HandError):
             self.hand.move_joints([.1] * 16)
 
+    def test_broadcast_enable_requires_fresh_feedback_before_position_commands(self):
+        self.hand.connect()
+        self.hand.enable_broadcast()
+        self.assertEqual(self.device.commands, [('broadcast_enable', True)])
+        with self.assertRaises(self.api.HandError):
+            self.hand.move_joints([.1] * 16)
+        self.assertTrue(self.hand.is_enabled())
+        self.hand.move_joints([.1] * 16)
+
     def test_empty_status_is_not_enabled_and_missing_position_is_not_zero(self):
         self.hand.connect()
         self.device.status_missing = True
         with self.assertRaises(self.api.HandError):
             self.hand.enable()
-        self.device.positions = [None] * 16
-        with self.assertRaises(self.api.HandError):
+        self.device.positions = None
+        with self.assertRaisesRegex(self.api.HandError, 'SDK 返回 None'):
+            self.hand.get_joint_positions()
+        self.device.positions = [.2] * 15 + [None]
+        with self.assertRaisesRegex(self.api.HandError, 'right_thumb_joint_1'):
             self.hand.get_joint_positions()
         self.device.status_missing = False
         self.device.positions = [.2] * 16
         self.assertEqual(self.hand.get_joint_positions(), (.2,) * 16)
+
+    def test_sdk_motor_order_is_reordered_to_match_joint_names(self):
+        self.hand.connect()
+        self.device.positions = (.01, .02, .03, .04, .05, .06, .07, .08,
+                                 .09, .10, .11, .12, .13, .14, .15, -.16)
+        actual = self.hand.get_joint_positions()
+        self.assertEqual(actual, (-.16, .01, .02, .03, .04, .05, .06, .07,
+                                  .08, .09, .10, .11, .12, .13, .14, .15))
 
     def test_target_shape_finiteness_limits_speed_and_filter_validation(self):
         self.hand.connect()
@@ -231,6 +251,25 @@ class GaiaTests(unittest.TestCase):
         with self.assertRaises(self.api.HandError):
             self.hand.wait_commands(timeout=.01)
 
+    def test_unicast_position_commands_require_all_sixteen_frames(self):
+        self.hand.connect()
+        self.hand.enable()
+
+        def submit(_q, *, speed, use_broadcast):
+            self.assertFalse(use_broadcast)
+            for motor_id in range(1, 16):
+                frame = bytearray(20)
+                frame[:2] = b'\x55\xaa'
+                frame[4] = motor_id
+                frame[14] = 3
+                self.device._hand_instance._send_raw(frame)
+            return True
+
+        self.device.move_joints_pos = submit
+        self.hand.move_joints([.1] * 16, use_broadcast=False)
+        with self.assertRaisesRegex(self.api.HandError, '发送完成超时'):
+            self.hand.wait_commands(timeout=.01)
+
     def test_single_motor_enable_and_motor_id_validation(self):
         self.hand.connect()
         self.hand.enable_motor(2, True)
@@ -266,7 +305,7 @@ with patch.object(socket, 'socket', side_effect=AssertionError('network')), patc
     driver.is_connected = lambda: True
     hand.is_connected = lambda: True
     monitor = CommandMonitor(hand)
-    monitor.expect_broadcast()
+    monitor.expect_positions(2)
     hand.move_joints_pos([0.] * 16, speed=1., use_broadcast=True)
     while not driver.command_queue.empty():
         driver._execute_command(driver.command_queue.get_nowait())

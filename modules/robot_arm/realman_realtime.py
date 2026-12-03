@@ -117,8 +117,11 @@ class RealtimeFeedback:
             count = int(state.err.err_len)
             if not 0 <= count <= len(state.err.err) or any(state.err.err[:count]):
                 raise ValueError('UDP 控制器报告故障或错误码结构无效')
-            if state.arm_current_status not in (0, 5):  # 空闲或关节透传。
-                raise ValueError(f'UDP 机械臂状态不允许导纳透传：{state.arm_current_status}')
+            status = state.arm_current_status
+            if status == self._types.rm_udp_arm_current_status_e.RM_STOP_E:
+                raise ValueError(f'控制器报告急停状态（{status}），请在现场检查示教器的停止状态')
+            if status not in (0, 5):  # 空闲或关节透传。
+                raise ValueError(f'UDP 机械臂状态不允许关节透传：{status}')
             point, angles = state.waypoint.position, state.waypoint.euler
             pose = finite_vector([point.x, point.y, point.z, angles.rx, angles.ry, angles.rz],
                                  6, 'UDP TCP pose')

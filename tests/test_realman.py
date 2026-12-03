@@ -75,6 +75,10 @@ class FakeSDK:
         self.calls.append(('stop',))
         return self.codes.get('stop', 0)
 
+    def rm_set_arm_slow_stop(self):
+        self.calls.append(('slow_stop',))
+        return self.codes.get('slow_stop', 0)
+
     def rm_get_arm_current_trajectory(self):
         return {'return_code': self.codes.get('trajectory', 0),
                 'trajectory_type': self.trajectory_type, 'data': self.joint.copy()}
@@ -216,6 +220,22 @@ class RealManTests(unittest.TestCase):
             with self.subTest(period=period), self.assertRaises(ValueError):
                 self.robot.start_servo(period=period)
 
+    def test_graceful_servo_end_uses_slow_stop_and_confirms_stationary(self):
+        self.connected(True)
+        self.robot.start_servo(period=.005)
+        self.robot.end_servo(graceful=True)
+        self.robot.disconnect()
+        self.assertEqual(self.sdk.calls[-1], ('slow_stop',))
+        self.assertTrue(self.sdk.deleted)
+
+    def test_failed_graceful_end_falls_back_to_trajectory_stop(self):
+        self.connected(True)
+        self.robot.start_servo(period=.005)
+        self.sdk.codes['slow_stop'] = -2
+        self.robot.end_servo(graceful=True)
+        self.robot.disconnect()
+        self.assertEqual(self.sdk.calls[-2:], [('slow_stop',), ('stop',)])
+
     def test_tcp_high_follow_rejects_late_send_without_udp(self):
         from modules.robot_arm import realman
         from test_human_robot_interaction import Clock
@@ -229,6 +249,64 @@ class RealManTests(unittest.TestCase):
                 self.robot.servo_joint([0]*6)
             self.assertEqual(sum(c[0] == 'canfd' for c in self.sdk.calls), 1)
             self.robot.stop()
+
+    def test_servo_timing_records_sdk_duration_and_rejected_send(self):
+        from modules.robot_arm import realman
+        from test_human_robot_interaction import Clock
+        clock = Clock()
+        send = self.sdk.rm_movej_canfd
+
+        def slow_sdk(*args):
+            clock.sleep(.008)
+            return send(*args)
+
+        with patch.object(realman, 'time', clock), patch.object(
+                self.sdk, 'rm_movej_canfd', side_effect=slow_sdk):
+            self.connected(True)
+            self.robot.start_servo(period=.005, command_only=True)
+            previous, current = {}, {}
+            self.robot.servo_joint([0.] * 6, timing=previous)
+            clock.sleep(.003)
+            with self.assertRaisesRegex(self.error, '高跟随指令间隔超过 10 ms'):
+                self.robot.servo_joint([0.] * 6, timing=current)
+        self.assertAlmostEqual(previous['sdk_end'] - previous['sdk_start'], .008)
+        self.assertAlmostEqual(current['first_check'] - previous['send_mark'], .011)
+        self.assertNotIn('deadline_check', current)
+        self.assertNotIn('sdk_start', current)
+        self.assertEqual(sum(call[0] == 'canfd' for call in self.sdk.calls), 1)
+
+    def test_udp_feedback_reuses_pose_validation_only_for_same_sample(self):
+        self.connected(True)
+        joint = np.zeros(6)
+        pose = np.zeros(6)
+        with patch.object(self.robot, '_realtime') as realtime, \
+             patch.object(self.robot, '_validate_feedback_pose') as validate:
+            realtime.snapshot.side_effect = [(joint, pose, 1.), (joint, pose, 1.), (joint, pose, 2.),
+                                             self.error('UDP', '反馈过期')]
+            self.robot._feedback_state()
+            self.robot._feedback_state()
+            self.assertEqual(validate.call_count, 1)
+            self.robot._feedback_state()
+            self.assertEqual(validate.call_count, 2)
+            with self.assertRaisesRegex(self.error, '反馈过期'):
+                self.robot._feedback_state()
+            self.assertEqual(realtime.snapshot.call_count, 4)
+
+    def test_servo_reports_lateness_when_pre_send_check_overruns(self):
+        from modules.robot_arm import realman
+        from test_human_robot_interaction import Clock
+        clock = Clock()
+        with patch.object(realman, 'time', clock):
+            self.connected(True)
+            self.robot.start_servo(period=.005, command_only=True)
+            deadline = clock.monotonic() + .005
+            timing = {}
+            with patch.object(self.robot, '_motion_ready', side_effect=lambda **_: clock.sleep(.00625)):
+                with self.assertRaisesRegex(self.error, '超过控制周期截止时间 1.250 ms'):
+                    self.robot.servo_joint([0.] * 6, deadline=deadline, timing=timing)
+        self.assertLess(timing['first_check'], deadline)
+        self.assertGreater(timing['deadline_check'], deadline)
+        self.assertFalse(any(call[0] == 'canfd' for call in self.sdk.calls))
 
     def test_tcp_feedback_age_over_twenty_ms_does_not_block_send(self):
         from modules.robot_arm import realman
@@ -492,14 +570,28 @@ class RealManTests(unittest.TestCase):
         def drifting_joint():
             nonlocal samples
             samples += 1
-            return 0, [samples * .002] * 6
+            return 0, [samples * .006] * 6
 
         with patch.object(realman, 'time', clock):
             self.connected(True)
             with patch.object(self.sdk, 'rm_get_joint_degree', side_effect=drifting_joint):
-                with self.assertRaisesRegex(self.error, '规划类型=0.*窗口关节变化=0.002000 deg'):
+                with self.assertRaisesRegex(
+                        self.error, r'规划类型=0.*窗口关节变化=0\.006000 deg.*≤0\.005 deg'):
                     self.robot.stop()
             self.robot.stop()
+
+    def test_stop_accepts_small_joint_feedback_jitter(self):
+        from itertools import cycle
+        from modules.robot_arm import realman
+        from test_human_robot_interaction import Clock
+
+        feedback = cycle([(0, [0.] * 6), (0, [.003] * 6)])
+        with patch.object(realman, 'time', Clock()):
+            self.connected(True)
+            self.robot.start_servo(period=.01)
+            with patch.object(self.sdk, 'rm_get_joint_degree', side_effect=feedback):
+                self.robot.end_servo()
+        self.assertIsNone(self.robot._servo_period)
 
     def test_short_confirmation_timeout_is_rejected_at_construction(self):
         from modules.robot_arm import RealManRobotArm

@@ -164,8 +164,15 @@ class RealtimeServoTests(unittest.TestCase):
         self.start()
         self.sdk.udp_status = 9
         self.sdk.emit()
-        with self.assertRaises(self.error):
+        with self.assertRaisesRegex(self.error, '急停状态（9）'):
             self.robot.servo_joint(self.q)
+        self.assert_no_send()
+
+    def test_estop_on_first_frame_prevents_servo_and_restores_push(self):
+        self.sdk.udp_status = 9
+        with self.assertRaisesRegex(self.error, '急停状态（9）'):
+            self.start()
+        self.assertEqual(self.sdk.push, self.original)
         self.assert_no_send()
 
     def test_tcp_offset_change_is_detected_from_udp_pose(self):

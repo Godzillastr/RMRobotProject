@@ -50,10 +50,9 @@ class CommandMonitor:
                 self._positions += 1
         return result
 
-    def expect_broadcast(self):
+    def expect_positions(self, count):
         with self._lock:
-            # GaiaHand20 的 16 关节广播由 AB/AC 两帧组成。
-            self.expected_positions = max(self.expected_positions, self._positions) + 2
+            self.expected_positions = max(self.expected_positions, self._positions) + count
 
     def wait(self, timeout):
         deadline = time.monotonic() + timeout
