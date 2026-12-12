@@ -1,5 +1,34 @@
 # 固定参数导纳拖动
 
+末端平面放置四颗球、球心相对法兰坐标未知时，使用
+[four_ball_base_calibration.ipynb](four_ball_base_calibration.ipynb) 标定动捕系中的基座位置和朝向。
+沿用 [base_heading_calibration.ipynb](base_heading_calibration.ipynb) 的逐姿态采样流程，
+每个窗口同步采集四个球并读取前后关节反馈，联合辨识基座六维位姿和四球法兰坐标。
+当前配置为 `DATA_MODE='hardware'`，四个实际 `MARKER_IDS=[20800,20801,20802,20803]`；
+离线体验设置 `demo`，使用模拟编号 1–4，不读取现场球坐标。
+按“重复采样 → 求解 → 绘图 → 独立验证 → 导出”运行，建议 12–20 个多轴朝向/位置训练姿态。
+已确认四球在 `plate_1_2` 的 A05 窄面（61 × 10 mm、局部 Z=-120 mm），通过约 0.5 mm 双面胶固定。
+半球形标记平底贴在面上，直接使用动捕输出坐标，无需输入直径、半径或点位高度；
+各标记点在法兰系中的坐标由多姿态数据联合估计，胶厚只记录为近似安装信息。
+A05 上允许四球排成一行，需用多姿态运动辨识基座；共线时不报告单次四球的平面法向。
+ID 跨姿态须对应同一物理球；参考装配预览只用于几何诊断，不作为求解约束。
+Notebook 只读设备，输出 `T_mocap_base` / `T_base_mocap`（平移 m）、四球法兰坐标（mm）
+及原始记录到 `workflow/output/four_ball_base/`；同帧采集入口为 `scripts/four_marker_mocap.py`。
+实机叠加查看器使用 `--calibration` 显式指定本次导出的 JSON 路径。
+
+固定相机、RM65 末端持棋盘格的 **Eye-to-Hand 手眼标定** 使用
+[eye_to_hand_calibration.ipynb](eye_to_hand_calibration.ipynb)。选择 `Robot_env` 内核，
+核对机械臂 IP、型号、当前工具名及棋盘格尺寸后，按“连接 → 手动逐姿态采样 → 求解 → 独立验证 → 导出 → 关闭”运行。
+Notebook 不下发运动、使能或手指指令；建议 15–25 组训练和至少 3 组独立验证姿态，
+采样期间保持相机、夹板及 TCP 配置固定。输出 `T_base_camera`（color 光学系到基座，平移 m）
+和 `T_tcp_target`，原图、样本快照及结果保存在 `workflow/output/eye_to_hand/`。
+设置 `DATA_SOURCE='file'`、指定 `SAMPLES_FILE` 可离线重算，不加载设备 SDK。
+
+动捕与蓝牙触觉驱动的 **MuJoCo 遥操作仿真** 使用
+[rm65_gaia_sim_teleop.ipynb](rm65_gaia_sim_teleop.ipynb)，操作说明见
+[实时仿真文档](../docs/gaia_sim_teleop.md)。该入口导入 STL 方块、显示五指虚拟接触力和
+45 路手套 ADC，不连接实体机器人。
+
 入口为 [human_robot_interaction.py](human_robot_interaction.py)，参考 FR 项目的人机交互流程，
 使用 RM65、坤维 KWR57 和本项目正运动学/雅可比。默认六自由度：XYZ 平移和三轴旋转。
 

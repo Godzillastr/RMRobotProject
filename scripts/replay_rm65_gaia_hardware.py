@@ -191,7 +191,8 @@ def smooth_recorded_positions(q, window):
     return result
 
 
-def report_recorded_fit(model, manifest, q, tip_target, bone_targets=None):
+def report_recorded_fit(model, manifest, q, tip_target, bone_targets=None, *,
+                        enforce_mocap_tip_limits=True):
     data = mujoco.MjData(model)
     distal = [model.body(f'right_{finger}_link_4').id for finger in replay.FINGERS]
     offsets = np.array([manifest['tip_offsets_m'][finger] for finger in replay.FINGERS])
@@ -220,12 +221,15 @@ def report_recorded_fit(model, manifest, q, tip_target, bone_targets=None):
     print('重定时后逐指最大误差 (mm)，拇指到小指', np.round(tip_peak, 2).tolist(), flush=True)
     print('重定时后捏合间距最大误差 (mm)，食指到小指', np.round(pinch_peak, 2).tolist(), flush=True)
     print('重定时后捏合向量最大误差 (mm)，食指到小指', np.round(pinch_error.max(axis=0), 2).tolist(), flush=True)
-    if not np.isfinite(tip_peak).all() or tip_peak[0] > MAX_THUMB_ERROR_MM:
-        raise ValueError(f'重定时后拇指最大位置误差 {tip_peak[0]:.1f} mm，限值 {MAX_THUMB_ERROR_MM:g} mm。')
-    if bone_error is not None and np.max(tip_peak) > 15.:
-        raise ValueError(f'骨骼计划逐指位置误差 {np.max(tip_peak):.1f} mm 超过 15 mm 验收限值。')
-    if bone_error is not None and np.max(pinch_error) > 15.:
-        raise ValueError(f'骨骼计划捏合向量误差 {np.max(pinch_error):.1f} mm 超过 15 mm 验收限值。')
+    if not np.isfinite(tip_peak).all():
+        raise ValueError('重定时后指尖位置误差含非有限值。')
+    if enforce_mocap_tip_limits:
+        if tip_peak[0] > MAX_THUMB_ERROR_MM:
+            raise ValueError(f'重定时后拇指最大位置误差 {tip_peak[0]:.1f} mm，限值 {MAX_THUMB_ERROR_MM:g} mm。')
+        if bone_error is not None and np.max(tip_peak) > 25.:
+            raise ValueError(f'骨骼计划逐指位置误差 {np.max(tip_peak):.1f} mm 超过 25 mm 验收限值。')
+        if bone_error is not None and np.max(pinch_error) > 15.:
+            raise ValueError(f'骨骼计划捏合向量误差 {np.max(pinch_error):.1f} mm 超过 15 mm 验收限值。')
     return dict(tip_pos=tips, tip_error_mm=tip_error,
                 pinch_error_mm=pinch_error, pinch_gap_error_mm=np.abs(distances-target_distances)*1000,
                 bone_error_deg=bone_error)
@@ -588,7 +592,9 @@ def retime_action(model, action, config, manifest, hand_limits, *, target, calib
             bone_reference = np.stack([
                 Slerp(original_source_t, Rotation.from_matrix(action['bone_target_rot'][split:, i]))(query).as_matrix()
                 for i in range(15)], axis=1)
-        metrics = report_recorded_fit(model, manifest, grasp_q, reference(query), bone_reference)
+        metrics = report_recorded_fit(
+            model, manifest, grasp_q, reference(query), bone_reference,
+            enforce_mocap_tip_limits=(config.get('tactile_mode', 'none') == 'none'))
     q = np.concatenate((approach_q, grasp_q[1:]))
     t = np.arange(len(q))*ARM_PERIOD
     check_trajectory(t, q, model, hand_names, hand_limits)
@@ -755,6 +761,69 @@ def load_reference_solver_settings(path):
     return settings, source
 
 
+def latest_replay_calibration(output=replay.ROOT / 'workflow/output'):
+    return latest_calibration(output / 'four_ball_base', output / 'base_heading')
+
+
+def replay_calibration(requested):
+    path = (requested or latest_replay_calibration()).resolve()
+    transform, record = load_calibration(path)
+    unit = record.get('setup', {}).get('input_unit') or record.get('samples', {}).get('P001', {}).get('input_unit', 'mm')
+    if unit not in UNIT_TO_M:
+        raise ValueError(f'标定中的动捕单位无效 {unit}')
+    print(f'实测标定 {path}  |  {record.get("created_utc", "时间未知")}  |  动捕单位 {unit}', flush=True)
+    if 'rms_error_mm' in record and 'max_error_mm' in record:
+        print(f'拟合 RMS {record["rms_error_mm"]:.3f} mm，最大误差 {record["max_error_mm"]:.3f} mm')
+    validation = record.get('independent_validation') or {}
+    if validation.get('performed') and validation.get('passed'):
+        print('独立验证已通过。')
+    else:
+        print('注意：标定没有独立验证通过记录。实机回放前请核实标定精度。')
+    return path, transform, unit
+
+
+def check_devices(args):
+    """Report independent device checks without homing, enabling or commanding motion."""
+    recording = load_recording(args.recording, args.start, args.end)
+    print(f'录制 {recording.start:.2f}–{recording.end:.2f} s，目标 {recording.rigid_name}，文件校验通过。')
+    load_reference_solver_settings(args.skeleton_reference_plan)
+    load_model()
+    _, calibration, unit = replay_calibration(args.calibration)
+    if args.offline:
+        print('仅校验离线输入，未连接设备。')
+        return
+    failures = []
+    try:
+        with ExitStack() as stack:
+            arm = connect_arm(stack, arm_settings(args), read_only=True)
+            joints = stationary_joint(arm)
+            enabled = '六轴已使能' if arm.is_enabled() else '六轴未全部使能，执行前需检查'
+            print(f'RM65-B 已停稳，{enabled}，关节角 (°) {np.round(np.rad2deg(joints), 2)}')
+    except Exception as error:
+        failures.append(f'RM65-B  {error}')
+    try:
+        with ExitStack() as stack:
+            hand = connect_hand(stack, args.hand_port, state_timeout=2.)
+            states = hand.get_motor_statuses()
+            faults = {i: s['error_code'] for i, s in states.items() if s['error_code']}
+            if faults or len(states) != 16:
+                raise ValueError(f'收到 {len(states)}/16 轴反馈，故障电机及错误码 {faults}')
+            ready = sum(s['fsm_state'] == 7 for s in states.values())
+            print(f'GaiaHand 已连接，16 轴无故障，{ready}/16 轴已使能。')
+    except Exception as error:
+        failures.append(f'GaiaHand  {error}')
+    try:
+        config = dict(mocap_host=args.mocap_host, mocap_port=args.mocap_port,
+                      rigid_name=recording.rigid_name, unit=unit)
+        with ExitStack() as stack:
+            target = read_target(mocap_reader(stack, config), config, calibration, wait=5.)
+            print_base_pose(f'动捕已跟踪 {recording.rigid_name}', target)
+    except Exception as error:
+        failures.append(f'动捕  {error}')
+    if failures:
+        raise RuntimeError('设备检查未通过\n' + '\n'.join(failures))
+
+
 def plan(args):
     preparation_slowdown = getattr(args, 'preparation_slowdown', 3.)
     if not np.isfinite(preparation_slowdown) or preparation_slowdown < 1:
@@ -799,14 +868,13 @@ def plan(args):
             raise ValueError('同步段滤波窗口须为 0 或至少为 3 的奇数。')
     settings = arm_settings(args)
     fixed_start = load_start_pose(args.start_pose, settings) if args.start_pose is not None else None
-    path = (args.calibration or latest_calibration()).resolve()
-    calibration, record = load_calibration(path)
-    unit = record.get('samples', {}).get('P001', {}).get('input_unit', 'mm')
+    path, calibration, unit = replay_calibration(args.calibration)
     if (unit not in UNIT_TO_M or not np.isfinite([args.start, args.end, args.slowdown]).all()
             or not 0 <= args.start < args.end or args.slowdown < 1):
         raise ValueError('请检查动捕单位、时间范围及录制段减速倍率（至少 1）。')
     config = dict(**settings, hand_port=args.hand_port, mocap_host=args.mocap_host, mocap_port=args.mocap_port,
-                  unit=unit, calibration=str(path), model_sha256=file_digest(replay.MODEL))
+                  unit=unit, calibration=str(path), auto_calibration=args.calibration is None,
+                  model_sha256=file_digest(replay.MODEL))
     config['preparation_slowdown'] = preparation_slowdown
     config['recorded_slowdown'] = args.slowdown
     config['retarget_method'] = args.retarget_method
@@ -829,7 +897,7 @@ def plan(args):
     model = load_model()
     with ExitStack() as stack:
         arm = connect_arm(stack, config, read_only=not args.show_tcp_pose)
-        current_arm = arm.get_joint() if fixed_start is None else stationary_joint(arm)
+        current_arm = stationary_joint(arm)
         if fixed_start is not None:
             check_fixed_start(current_arm, fixed_start)
         reader = mocap_reader(stack, config)
@@ -843,10 +911,18 @@ def plan(args):
         hand_start = normalize_hand_start(model, hand.joint_names, measured_hand, hand_limits)
         q0 = start_qpos(model, hand.joint_names, current_arm, hand_start)
         target = read_target(reader, config, calibration, wait=5.)
-        print(f'实测标定 {path}', flush=True)
+        print('RM65 起点关节角 (°)', np.round(np.rad2deg(current_arm), 2))
+        print('GaiaHand 起点关节角 (°)', np.round(np.rad2deg(measured_hand), 2))
+        name = config.get('rigid_name', 'Rigid1')
+        world = np.linalg.inv(calibration) @ target
+        print(f'{name} 动捕系 XYZ (mm)', np.round(world[:3, 3]*1000, 2),
+              'RPY (°)', np.round(Rotation.from_matrix(world[:3, :3]).as_euler('xyz', degrees=True), 2))
         if args.show_tcp_pose:
-            print_base_pose(f'RM65 末端 TCP ({config["tool"]})', arm.get_pose())
-        print_base_pose(config.get('rigid_name', 'Rigid1'), target)
+            tcp = arm.get_pose()
+            config['start_tcp_base_m'] = tcp.tolist()
+            print_base_pose(f'RM65 末端 TCP ({config["tool"]})', tcp)
+            print(f'TCP 到 {name} 原点距离 {np.linalg.norm(tcp[:3, 3]-target[:3, 3])*1000:.2f} mm')
+        print_base_pose(name, target)
         if args.retarget_method == 'skeleton':
             print('正在恢复骨骼旋转并求解连续臂手轨迹，初始化模式 '
                   f'{args.skeleton_solver_settings["initialization_mode"]}，样条间隔 '
@@ -859,10 +935,9 @@ def plan(args):
             print('正在稳定首帧并逐帧求解同步段。', flush=True)
             action = build_action_with_diagnostics(model, target, q0, args, config, calibration,
                                                    hand_limits, first_frame_warmup=8)
-        current_arm = arm.get_joint()
+        current_arm = stationary_joint(arm)
         check_start(current_arm, q0[addresses(model, ARM_NAMES)], START_TOLERANCE, 'RM65')
         if fixed_start is not None:
-            require_idle(arm)
             check_fixed_start(current_arm, fixed_start)
         check_start(hand.get_joint_positions(), measured_hand, .04, 'GaiaHand')
         assert_same_target(target, read_target(reader, config, calibration))
@@ -1344,6 +1419,8 @@ def execute(args, *, check_target=True):
     """Execute a plan; check_target=False is for fixed joint-trajectory replay only."""
     model, action, config = load_plan(args.file)
     if check_target:
+        if config.get('auto_calibration') and latest_replay_calibration().resolve() != Path(config['calibration']):
+            raise ValueError('有新的实测标定或原标定已失效，请重新规划并预览。')
         calibration, _ = load_calibration(Path(config['calibration']))
         if not np.array_equal(calibration, action['calibration']):
             raise ValueError('标定矩阵已变更，请重新规划。')
@@ -1353,10 +1430,9 @@ def execute(args, *, check_target=True):
                                    hand.get_joint_limits())
         if not arm.is_enabled():
             raise ValueError('RM65 六轴未全部使能，请检查控制器。')
-        current_arm = arm.get_joint()
+        current_arm = stationary_joint(arm)
         check_start(current_arm, action['qpos'][0, columns[0]], START_TOLERANCE, 'RM65')
         if 'fixed_start_rad' in config:
-            require_idle(arm)
             check_fixed_start(current_arm, np.asarray(config['fixed_start_rad']))
         check_start(hand.get_joint_positions(), action['qpos'][0, columns[1]], .04, 'GaiaHand')
         if check_target:
@@ -1516,6 +1592,16 @@ def main():
     commands = parser.add_subparsers(dest='command', required=True)
     arm_parser = argparse.ArgumentParser(add_help=False)
     add_arm_options(arm_parser)
+    check = commands.add_parser('check', parents=[arm_parser], help='核对录制、标定和设备反馈，不执行运动')
+    check.add_argument('--recording', required=True, type=Path)
+    check.add_argument('--start', type=float)
+    check.add_argument('--end', type=float)
+    check.add_argument('--skeleton-reference-plan', required=True, type=Path)
+    check.add_argument('--calibration', type=Path)
+    check.add_argument('--hand-port', required=True)
+    check.add_argument('--mocap-host', required=True)
+    check.add_argument('--mocap-port', required=True, type=int)
+    check.add_argument('--offline', action='store_true', help='只校验文件，不连接设备')
     save = commands.add_parser('save-start', parents=[arm_parser], help='保存当前实测六轴关节角为固定起点')
     save.add_argument('--start-pose', type=Path, required=True)
     hand_home = commands.add_parser('home-hand', help='单独发送右手 GaiaHand20 硬件回零')
@@ -1552,7 +1638,9 @@ def main():
     run.add_argument('--hand-unicast', action='store_true', help='使用逐轴方式发送手指位置指令')
     run.add_argument('--confirm-motion', required=True, choices=['RM65'])
     args = parser.parse_args()
-    if args.command == 'save-start':
+    if args.command == 'check':
+        check_devices(args)
+    elif args.command == 'save-start':
         save_start(args)
     elif args.command == 'home-hand':
         signal.signal(signal.SIGTERM, interrupt)

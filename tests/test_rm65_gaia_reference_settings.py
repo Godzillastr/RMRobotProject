@@ -88,20 +88,20 @@ class ReferenceSettingsTests(unittest.TestCase):
             with self.assertRaises(StopBeforeScene):workflow.plan(args)
         self.assertEqual(args.skeleton_solver_settings['trajectory_mode'],'sequential')
 
-    def test_notebook_step_four_passes_reference_and_new_scene_inputs(self):
+    def test_notebook_step_three_uses_current_pose_and_new_scene_inputs(self):
         notebook = json.loads((ROOT / 'workflow/rm65_gaia_hardware_replay.ipynb').read_text())
         source = next(''.join(c['source']) for c in notebook['cells']
                       if c['cell_type'] == 'code' and "run_replay('plan'" in ''.join(c['source']))
         folder = Path(self.temp.name)
         recording = folder / 'recording.json'
         recording.write_text(json.dumps(dict(source='test-recording')))
-        start = folder / 'start.json'
-        start.touch()
         port = folder / 'serial'
         port.touch()
         calls = []
         from datetime import datetime
-        namespace = dict(RECORDING_FILE=recording, START_POSE_FILE=start, HAND_PORT=str(port),
+        analyzed = []
+        namespace = dict(RECORDING_FILE=recording, HAND_PORT=str(port), PREVIEWED='previous',
+                         show_quality=analyzed.append,
                          OUTPUT=folder, RECORD_START=37.92, RECORD_END=46.75, CALIBRATION=None,
                          ARM_OPTIONS=('--robot-host', '192.0.2.1'), MOCAP_HOST='test-scene', MOCAP_PORT=6868,
                          MIN_SLOWDOWN=1., PREPARATION_SLOWDOWN=3.,
@@ -112,7 +112,7 @@ class ReferenceSettingsTests(unittest.TestCase):
                          SKELETON_REFERENCE_PLAN=self.reference, Path=Path, json=json, datetime=datetime,
                          run_replay=lambda *args: calls.append(args))
         with redirect_stdout(StringIO()):
-            exec(compile(source, 'notebook-step-4', 'exec'), namespace)
+            exec(compile(source, 'notebook-step-3', 'exec'), namespace)
         self.assertEqual(len(calls), 1)
         command, *options = map(str, calls[0])
         self.assertEqual(command, 'plan')
@@ -126,7 +126,10 @@ class ReferenceSettingsTests(unittest.TestCase):
         self.assertEqual(args.max_recorded_slowdown,4.)
         self.assertIsNone(args.max_total_slowdown)
         self.assertEqual(args.mocap_host, 'test-scene')
-        self.assertEqual(args.start_pose, start)
+        self.assertIsNone(args.start_pose)
+        self.assertIsNone(args.calibration)
+        self.assertIsNone(namespace['PREVIEWED'])
+        self.assertEqual(analyzed, [args.file])
         self.assertNotEqual(args.file, self.reference)
         self.assertEqual(namespace['PLAN'], args.file)
 

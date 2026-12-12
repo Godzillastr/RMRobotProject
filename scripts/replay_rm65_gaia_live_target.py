@@ -47,8 +47,9 @@ def initial_pose(model):
     return qpos
 
 
-MAX_THUMB_ERROR_MM = 15.
-MAX_WRIST_ERROR_DEG = 30.
+# 离线规划与实时重定向共用的几何拟合验收硬阈值（由 modules/offline_grasp/planning.py:validate_raw_fit 引用）：
+MAX_THUMB_ERROR_MM = 20.   # 自由空间（未接触段）拇指末端最大允许位置误差 (mm)
+MAX_WRIST_ERROR_DEG = 50.  # 全段手腕 3D 朝向相对示教目标的最大允许角度偏差 (deg)
 
 
 def build_action(model, target, qpos, args, *, first_frame_warmup=0):

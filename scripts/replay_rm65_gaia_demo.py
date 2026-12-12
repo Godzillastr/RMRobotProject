@@ -45,7 +45,7 @@ def parse_nail_offsets_mm(text):
     return offsets.astype(float)
 
 
-def wrist_nail_offsets(frame, hand_name, space, offsets_m):
+def wrist_nail_offsets(frame, hand_name, space, offsets_m, *, finger_valid=None):
     """Rotate five measured distal-bone XYZ vectors into the human wrist frame."""
     hands = [h for h in frame['custom_skeletons'] if h['name'] == hand_name and h['type'] == 1]
     if len(hands) != 1 or space not in ('local', 'world'):
@@ -57,6 +57,8 @@ def wrist_nail_offsets(frame, hand_name, space, offsets_m):
     result = np.zeros_like(offsets_m, dtype=float)
     for finger, (chain, offset) in enumerate(zip(DISTAL_CHAINS, offsets_m)):
         if not np.any(offset):
+            continue
+        if finger_valid is not None and not finger_valid[finger]:
             continue
         distal = bones[chain[-1]]
         if distal['name'] != ('Thumb3', 'Index3', 'Middle3', 'Ring3', 'Pinky3')[finger] or distal['confidence'] <= 0:
@@ -71,7 +73,8 @@ def wrist_nail_offsets(frame, hand_name, space, offsets_m):
     return result
 
 
-def corrected_hand_points(points, source, indices, frames, quality, hand_name, valid, offsets_m):
+def corrected_hand_points(points, source, indices, frames, quality, hand_name, valid, offsets_m, *,
+                          finger_valid=None):
     """Apply only to the IK target copy, using the matching raw frame of each M3."""
     adjusted = points.copy()
     wanted = {int(row): i for i, row in enumerate(indices) if valid[i]}
@@ -86,7 +89,8 @@ def corrected_hand_points(points, source, indices, frames, quality, hand_name, v
             if frame['frame_number'] != frames[i]:
                 raise ValueError(f'第 {row} 行的指甲补偿来源帧号不匹配')
             adjusted[i, TIP_LANDMARKS] += wrist_nail_offsets(
-                frame, hand_name, quality[i]['space'], offsets_m)
+                frame, hand_name, quality[i]['space'], offsets_m,
+                finger_valid=None if finger_valid is None else finger_valid[i])
             if not wanted:
                 break
     if wanted:
@@ -256,13 +260,16 @@ def build(model, wrist_path, hand_dir, mocap_path, *, mocap_y_up=False, base_yaw
           live_object_pose=None, initial_qpos=None,
           rigid_id=0, marker_ids=(20000, 20001, 20002), unit='mm', first_frame_warmup=0,
           nail_offsets_mm=None, retarget_method='legacy', arm_rate=(.6, 8.), hand_rate=(1., 12.),
-          skeleton_settings=None):
+          skeleton_settings=None, preserve_object_motion=False, tactile_guide=None,
+          allow_partial_hand=False):
     if retarget_method not in ('legacy', 'skeleton'):
         raise ValueError('重定向方法须为 legacy 或 skeleton')
     if retarget_method == 'skeleton' and not ako_thumb_anchor:
         raise ValueError('骨骼重定向需要拇指与捏合目标')
     if live_object_pose is not None and not ako_thumb_anchor:
         raise ValueError('实时刚体目标需要 AKO 拇指锚定')
+    if preserve_object_motion and live_object_pose is None:
+        raise ValueError('保留世界运动需要指定初始物体位姿')
     if ako_thumb_anchor:
         mocap_y_up = match_recorded_palm = True
     with np.load(wrist_path, allow_pickle=False) as wrist:
@@ -335,11 +342,15 @@ def build(model, wrist_path, hand_dir, mocap_path, *, mocap_y_up=False, base_yaw
         pose = np.asarray(live_object_pose, dtype=float)
         if pose.shape != (4, 4) or not np.isfinite(pose).all():
             raise ValueError('实时刚体位姿无效')
-        # Relative wrist data already use the recorded object's local frame.
-        # Replace the recorded world pose with the measured target pose.
-        object_rotation = np.broadcast_to(pose[:3, :3], raw_r.shape)
-        object_position = np.broadcast_to(pose[:3, 3], raw_p.shape)
-        marker_positions = markers_in_target_pose(raw_p, raw_r, raw_markers, pose)
+        if preserve_object_motion:
+            from modules.offline_grasp.targets import align_recorded_motion
+            object_position, object_rotation, marker_positions = align_recorded_motion(
+                raw_p, raw_r, raw_markers, pose)
+        else:
+            # Default hardware behavior: relocate object-relative hand motion.
+            object_rotation = np.broadcast_to(pose[:3, :3], raw_r.shape)
+            object_position = np.broadcast_to(pose[:3, 3], raw_p.shape)
+            marker_positions = markers_in_target_pose(raw_p, raw_r, raw_markers, pose)
     targets_p = np.einsum('nij,nj->ni', object_rotation, positions) + object_position
     recorded_r = object_rotation @ rotations
     targets_r = recorded_r @ hand_alignment
@@ -350,29 +361,52 @@ def build(model, wrist_path, hand_dir, mocap_path, *, mocap_y_up=False, base_yaw
         observed_valid = valid[section] & np.isfinite(human_points[section]).all(axis=(1, 2))
         ik_points = human_points[section]
         compensate = nail_offsets_mm is not None and np.any(nail_offsets_mm)
-        if compensate:
-            ik_points = corrected_hand_points(
-                ik_points, mocap_path, indices[section], frame_numbers[section],
-                manifest['sampled_quality'][section], manifest['skeleton_name'], observed_valid,
-                nail_offsets_mm / 1000.)
         skeleton_solution = None
+        finger_valid_local = None
         if retarget_method == 'skeleton':
-            from rm65_gaia_skeleton import read_bone_rotations
+            from rm65_gaia_skeleton import read_bone_rotations, read_bone_rotations_with_mask
             from rm65_gaia_skeleton_solver import SolverSettings, solve_skeleton_replay
             if not observed_valid.all():
                 raise ValueError('骨骼多帧重定向需要连续有效观测，不能事后复制缺帧姿态')
-            bone_rotations = read_bone_rotations(
-                mocap_path, indices[section], frame_numbers[section],
-                manifest['sampled_quality'][section], manifest['skeleton_name'])
+            if allow_partial_hand:
+                bone_rotations, bone_valid = read_bone_rotations_with_mask(
+                    mocap_path, indices[section], frame_numbers[section],
+                    manifest['sampled_quality'][section], manifest['skeleton_name'])
+                finger_valid = np.all(bone_valid.reshape(len(bone_valid), 5, 3), axis=2)
+                if not finger_valid[:, 0].all() or not finger_valid[:, 1].all():
+                    raise ValueError('局部缺指模式下仍要求拇指和食指全程有效')
+                finger_valid_local = finger_valid
+            else:
+                bone_rotations = read_bone_rotations(
+                    mocap_path, indices[section], frame_numbers[section],
+                    manifest['sampled_quality'][section], manifest['skeleton_name'])
+                bone_valid = None
+                finger_valid = None
+            if compensate:
+                ik_points = corrected_hand_points(
+                    ik_points, mocap_path, indices[section], frame_numbers[section],
+                    manifest['sampled_quality'][section], manifest['skeleton_name'], observed_valid,
+                    nail_offsets_mm / 1000., finger_valid=finger_valid_local)
+            resolved_tactile = (tactile_guide(object_position[section], object_rotation[section],
+                                              indices[section], times[section])
+                                if callable(tactile_guide) else tactile_guide)
             skeleton_solution = solve_skeleton_replay(
                 model, manifest, fingers[section], ik_points, targets_p[section],
                 recorded_r[section], targets_r[section], times[section], bone_rotations,
                 arm_seed=arm_seed, arm_rate=arm_rate, hand_rate=hand_rate,
-                settings=None if skeleton_settings is None else SolverSettings(**skeleton_settings))
+                settings=None if skeleton_settings is None else SolverSettings(**skeleton_settings),
+                tactile_guide=resolved_tactile,
+                raw_human_points=human_points[section] if compensate else None,
+                bone_valid=bone_valid, finger_valid=finger_valid)
             solved, wrists, orientations, observed, tip_pos, wrist_angles = (
                 skeleton_solution[key] for key in
                 ('qpos', 'wrists', 'rotations', 'observed', 'tips', 'wrist_error_deg'))
         else:
+            if compensate:
+                ik_points = corrected_hand_points(
+                    ik_points, mocap_path, indices[section], frame_numbers[section],
+                    manifest['sampled_quality'][section], manifest['skeleton_name'], observed_valid,
+                    nail_offsets_mm / 1000.)
             solved, wrists, orientations, observed, tip_pos, wrist_angles = solve_thumb_replay(
                 model, data, arm_ids, wrist_id, manifest, fingers[section], observed_valid,
                 ik_points, targets_p[section], recorded_r[section], targets_r[section],
@@ -470,6 +504,8 @@ def build(model, wrist_path, hand_dir, mocap_path, *, mocap_y_up=False, base_yaw
     if ako_thumb_anchor:
         tip_target = np.where(valid[:, None, None], tip_targets, np.nan)
         tip_error = np.linalg.norm(tip_pos - tip_target, axis=2) * 1000
+        if finger_valid_local is not None:
+            tip_error = np.where(finger_valid_local[local], tip_error, np.nan)
         prefix_points = np.full((len(prefix_time), len(FINGERS), 3), np.nan)
         tip_target = np.concatenate([prefix_points, tip_target])
         tip_pos = np.concatenate([prefix_points, tip_pos])
@@ -496,6 +532,15 @@ def build(model, wrist_path, hand_dir, mocap_path, *, mocap_y_up=False, base_yaw
             result['optimizer_nfev'] = np.array(skeleton_solution['optimizer_nfev'])
             result['skeleton_solver_settings'] = np.array(json.dumps(skeleton_solution['settings']))
             result['initializer_diagnostics'] = np.array(json.dumps(skeleton_solution['initialization_diagnostics']))
+            for key in ('tactile_activation', 'tactile_contact_weight', 'tactile_desired_force_n',
+                        'tactile_surface_targets', 'tactile_surface_normals',
+                        'tactile_surface_error_mm', 'tactile_pad_align_error_deg',
+                        'tactile_dq_press_deg', 'tactile_tau_nm', 'finger_valid', 'bone_valid'):
+                if key in skeleton_solution:
+                    val = skeleton_solution[key][local]
+                    prefix_fill = (np.zeros((len(prefix_time), *val.shape[1:]), dtype=bool)
+                                   if val.dtype == bool else np.full((len(prefix_time), *val.shape[1:]), np.nan))
+                    result[key] = np.concatenate((prefix_fill, val))
     elif match_recorded_palm:
         observed = np.einsum('nij,nkj->nki', recorded_r, human_points) + targets_p[:, None]
     if match_recorded_palm:

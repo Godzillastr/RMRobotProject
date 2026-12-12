@@ -41,9 +41,10 @@ def load_calibration(path):
     return transform, result
 
 
-def latest_calibration(directory=CALIBRATION_DIR):
+def latest_calibration(directory=CALIBRATION_DIR, *additional_dirs):
+    directories = (directory, *additional_dirs)
     valid = []
-    for path in directory.glob('*/base_pose_calibration_*.json'):
+    for path in (p for folder in directories for p in folder.glob('*/base_pose_calibration_*.json')):
         try:
             _, result = load_calibration(path)
             stamp = datetime.fromisoformat(result['created_utc'].replace('Z', '+00:00'))
@@ -52,7 +53,7 @@ def latest_calibration(directory=CALIBRATION_DIR):
         except (ValueError, TypeError, KeyError, AttributeError, OSError):
             continue
     if not valid:
-        raise ValueError(f'{directory} 中未找到实测六维标定。请先运行 Notebook 的实测保存单元，或用 --demo 查看演示。')
+        raise ValueError(f'{"、".join(map(str, directories))} 中未找到实测六维标定。请先运行 Notebook 的实测保存单元。')
     return max(valid)[1]
 
 

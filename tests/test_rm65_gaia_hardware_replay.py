@@ -2,6 +2,7 @@
 
 from contextlib import redirect_stdout
 from io import StringIO
+import json
 from pathlib import Path
 import runpy
 import sys
@@ -14,6 +15,29 @@ import numpy as np
 
 
 class HardwareReplayTests(unittest.TestCase):
+    def test_latest_replay_calibration_refreshes_across_both_methods(self):
+        latest = self.api['latest_replay_calibration']
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def export(folder, day, name='base_pose_calibration_test.json', source='hardware'):
+                path = root / folder / 'session' / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(dict(data_source=source, transform_translation_unit='m',
+                                                T_base_mocap=np.eye(4).tolist(),
+                                                created_utc=f'2026-12-{day:02d}T00:00:00Z')))
+                return path
+
+            with self.assertRaises(ValueError):
+                latest(root)
+            first = export('base_heading', 1)
+            self.assertEqual(latest(root), first)
+            four = export('four_ball_base', 2)
+            export('four_ball_base', 5, 'candidate_test.json')
+            export('base_heading', 4, 'base_pose_calibration_demo.json', 'demo')
+            self.assertEqual(latest(root), four)
+            export('base_heading', 3)
+            self.assertEqual(latest(root), first)
+
     def test_fourfold_duration_guard_counts_recorded_hold_and_can_limit_total(self):
         guard=self.api.get('check_plan_duration')
         self.assertTrue(callable(guard),'尚未实现时长上限')
