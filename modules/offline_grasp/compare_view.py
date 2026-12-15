@@ -87,14 +87,21 @@ def configure_fonts(plt):
 
 
 def run_viewer(planning_dir, simulation_dir, *, fps=20, speed=1.0, paused=False, save_mp4=None):
+    frames = load_comparison_frames(planning_dir, simulation_dir, fps=fps)
+    return show_hands(*frames, fps=fps, speed=speed, paused=paused, save_mp4=save_mp4)
+
+
+def show_hands(sample_t, human_sub, gaia_pts, cube_pos=None, cube_rot=None, *,
+               fps=20, speed=1.0, paused=False, save_mp4=None,
+               human_label='动捕人手 21点', robot_label=None, title_prefix='21 关键点 3D 对比',
+               pad_targets=None, shoulder_view=None, shoulder_span_mm=None, shoulder_line_mm=None):
+    """Render time-aligned 21-point skeletons in mm, optionally with a grasped cube."""
     matplotlib.use('Agg' if save_mp4 else 'TkAgg')
     import matplotlib.pyplot as plt
     from matplotlib.animation import FFMpegWriter, FuncAnimation
     from matplotlib.widgets import Button, Slider
 
     configure_fonts(plt)
-    sample_t, human_sub, gaia_pts, cube_pos, cube_rot = load_comparison_frames(
-        planning_dir, simulation_dir, fps=fps)
 
     fig = plt.figure(figsize=(8.2, 7.4), facecolor='#f4f7fb')
     if not save_mp4:
@@ -102,7 +109,20 @@ def run_viewer(planning_dir, simulation_dir, *, fps=20, speed=1.0, paused=False,
     ax = fig.add_axes((0.06, 0.20, 0.88, 0.72), projection='3d')
     ax.set_facecolor('#f4f7fb')
 
-    all_pts = np.concatenate([human_sub.reshape(-1, 3), gaia_pts.reshape(-1, 3), cube_pos])
+    all_pts = np.concatenate([human_sub.reshape(-1, 3), gaia_pts.reshape(-1, 3)])
+    if shoulder_span_mm is not None:
+        ax.plot([-shoulder_span_mm, 0], [0, 0], [0, 0], 'o-', color='darkorange', lw=1.5,
+                label='肩线 · 目标肩为原点')
+        all_pts = np.vstack([all_pts, [-shoulder_span_mm, 0, 0], [0, 0, 0]])
+    if shoulder_line_mm is not None:
+        sh = np.asarray(shoulder_line_mm, dtype=float)
+        ax.plot(sh[:, 0], sh[:, 1], sh[:, 2], 'o-', color='darkorange', lw=2.0,
+                label='双肩骨骼线 (Base 系)')
+        all_pts = np.vstack([all_pts, sh])
+    if cube_pos is not None:
+        all_pts = np.concatenate([all_pts, cube_pos])
+    else:
+        ax.view_init(elev=45, azim=-62)
     center = 0.5 * (np.nanmin(all_pts, axis=0) + np.nanmax(all_pts, axis=0))
     half = 0.55 * (np.nanmax(all_pts, axis=0) - np.nanmin(all_pts, axis=0)).max()
     ax.set_xlim(center[0] - half, center[0] + half)
@@ -114,10 +134,21 @@ def run_viewer(planning_dir, simulation_dir, *, fps=20, speed=1.0, paused=False,
     ax.set_zlabel('Z (mm)')
 
     h_lines = [ax.plot([], [], [], 'o-', color='tab:blue', lw=2, ms=3,
-                       label='动捕人手 21点' if i == 0 else None)[0] for i in range(5)]
+                       label=human_label if i == 0 else None)[0] for i in range(5)]
+    g_label = robot_label if robot_label is not None else ('Gaia 运动学' if shoulder_span_mm is not None else '仿真 GaiaHand 21点')
     g_lines = [ax.plot([], [], [], 'o-', color='tab:red', lw=2, ms=3,
-                       label='仿真 GaiaHand 21点' if i == 0 else None)[0] for i in range(5)]
-    c_lines = [ax.plot([], [], [], '-', color='gray', lw=1.2, alpha=0.8)[0] for _ in CUBE_EDGES]
+                       label=g_label if i == 0 else None)[0] for i in range(5)]
+    c_lines = [ax.plot([], [], [], '-', color='gray', lw=1.2, alpha=0.8)[0] for _ in CUBE_EDGES] if cube_pos is not None else []
+    markers = [] if pad_targets is None else ax.plot(
+        [], [], [], 'x', color='seagreen', ms=9, mew=2, label='指腹球心目标')
+    triads = []
+    if shoulder_view is not None:
+        from mpl_toolkits.mplot3d.art3d import Line3DCollection
+        ax.scatter(*shoulder_view['cloud'].T, s=2, alpha=.22, color='gray')
+        ax.plot(*shoulder_view['line'].T,'o-',color='darkorange',lw=1)
+        for color,style in [('tab:blue','--'),('tab:red','-')]:
+            triads.append(Line3DCollection([], colors=color, linestyles=style, linewidths=1.5))
+            ax.add_collection3d(triads[-1], autolim=False)
     title = ax.set_title('')
     ax.legend(loc='upper left')
 
@@ -129,13 +160,25 @@ def run_viewer(planning_dir, simulation_dir, *, fps=20, speed=1.0, paused=False,
         for line, ch in zip(g_lines, CHAINS):
             pts = gp[list(ch)]
             line.set_data_3d(pts[:, 0], pts[:, 1], pts[:, 2])
-        corners = CUBE_CORNERS @ cube_rot[frame].T + cube_pos[frame]
-        for line, (a, b) in zip(c_lines, CUBE_EDGES):
-            line.set_data_3d([corners[a, 0], corners[b, 0]],
-                             [corners[a, 1], corners[b, 1]],
-                             [corners[a, 2], corners[b, 2]])
-        title.set_text(f'21 关键点 3D 对比 · t = {sample_t[frame]:.2f} / {sample_t[-1]:.2f} s')
-        return h_lines + g_lines + c_lines + [title]
+        if cube_pos is not None:
+            corners = CUBE_CORNERS @ cube_rot[frame].T + cube_pos[frame]
+            for line, (a, b) in zip(c_lines, CUBE_EDGES):
+                line.set_data_3d([corners[a, 0], corners[b, 0]],
+                                 [corners[a, 1], corners[b, 1]],
+                                 [corners[a, 2], corners[b, 2]])
+        caption = f'{title_prefix} · t = {sample_t[frame]:.2f} / {sample_t[-1]:.2f} s'
+        if markers:
+            markers[0].set_data_3d(*pad_targets[frame].T)
+            errors = np.linalg.norm(gp[4::4] - pad_targets[frame], axis=1)
+            caption += '\n指腹误差 (mm)  ' + '  '.join(f'{k} {e:.1f}' for k,e in zip('拇食中无小', errors))
+        if triads:
+            for artist,origin,key in zip(triads,(pad_targets[frame],gp[4::4]),('target_r','actual_r')):
+                start = np.repeat(origin,3,axis=0)
+                vectors = shoulder_view[key][frame].transpose(0,2,1).reshape(-1,3)
+                artist.set_segments(np.stack([start,start+vectors*14],axis=1))
+            caption += '\n末节误差 (°)  ' + '  '.join(f'{k} {e:.1f}' for k,e in zip('拇食中无小',shoulder_view['error_deg'][frame]))
+        title.set_text(caption)
+        return h_lines + g_lines + c_lines + markers + triads + [title]
 
     if save_mp4:
         anim = FuncAnimation(fig, draw_frame, frames=len(sample_t), interval=1000 / fps, blit=False)

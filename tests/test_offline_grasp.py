@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -215,13 +216,21 @@ raise RuntimeError('Device cells must never execute')
         action=dict(hand_valid=np.array([False,True]),tip_error_mm=np.array([[np.nan]*5,[5]*5]),
                     error_mm_deg=np.array([[np.nan,np.nan],[5,29.]]))
         api.validate_raw_fit(action)
-        action['error_mm_deg'][1,1]=31.
-        with self.assertRaises(ValueError):
-            api.validate_raw_fit(action)
-        action['error_mm_deg'][1,1]=29.
-        action['tip_error_mm'][1,0]=16.
-        with self.assertRaises(ValueError):
-            api.validate_raw_fit(action)
+        # Verify the real replay limits and a stricter configuration, including equality.
+        live=importlib.import_module('replay_rm65_gaia_live_target')
+        for wrist,thumb in ((live.MAX_WRIST_ERROR_DEG,live.MAX_THUMB_ERROR_MM),(30.,15.)):
+            with self.subTest(wrist=wrist,thumb=thumb), patch.multiple(
+                    live,MAX_WRIST_ERROR_DEG=wrist,MAX_THUMB_ERROR_MM=thumb):
+                action['error_mm_deg'][1,1]=wrist
+                action['tip_error_mm'][1,0]=thumb
+                api.validate_raw_fit(action)
+                action['error_mm_deg'][1,1]=wrist+1.
+                with self.assertRaisesRegex(ValueError,'手腕'):
+                    api.validate_raw_fit(action)
+                action['error_mm_deg'][1,1]=wrist-1.
+                action['tip_error_mm'][1,0]=thumb+1.
+                with self.assertRaisesRegex(ValueError,'拇指'):
+                    api.validate_raw_fit(action)
 
     def test_success_requires_continuous_opposing_grip_without_other_support(self):
         api=self.api('simulation')

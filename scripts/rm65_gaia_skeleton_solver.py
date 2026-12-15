@@ -298,7 +298,7 @@ class ArmHandKinematics:
         angular = np.swapaxes(mask * axes[None], 1, 2) @ self.control_map
         offsets = points[:, None] - anchors[None]
         position = np.swapaxes(mask * np.cross(axes[None], offsets), 1, 2) @ self.control_map
-        result.update(wrist_jac=position[0], tip_jac=position[3::3],
+        result.update(wrist_jac=position[0], tip_jac=position[3::3], link_origin_jac=position[1:],
                       wrist_rotation_jac=angular[0], bone_jac=angular[1:])
         if pads is not None:
             pad_mask = self.influence[3::3, :, None]
@@ -383,7 +383,7 @@ def solve_skeleton_replay(model, manifest, fingers, human_points, recorded_wrist
                           recorded_r, target_r, times_s, bone_rotations, *, arm_seed,
                           arm_rate=(.6, 8.), hand_rate=(1., 12.), settings=None,
                           tactile_guide=None, raw_human_points=None,
-                          bone_valid=None, finger_valid=None):
+                          bone_valid=None, finger_valid=None, motion_task=None):
     """Solve observed frames jointly. No device access and no post-hoc filtering."""
     settings = settings or SolverSettings()
     times_s = np.asarray(times_s, float)
@@ -429,6 +429,44 @@ def solve_skeleton_replay(model, manifest, fingers, human_points, recorded_wrist
 
     # --- 触觉引导模式（tactile_mode='surface-press'）下的贴面约束与权重矩阵构建 ---
     tactile_active = tactile_guide is not None
+    if motion_task is not None and tactile_active:
+        raise ValueError('纯运动重定向不能启用接触目标')
+    task = tactile_guide.get('shoulder_task') if tactile_active else motion_task
+    flex_scale = None
+    if task is not None:
+        # Quadratic cost weights. Apply the square roots to residuals AND Jacobians.
+        for key in ('position_weights', 'rotation_weights'):
+            w = np.asarray(task[key], float)
+            if w.shape != (5,) or not np.isfinite(w).all() or np.any(w <= 0):
+                raise ValueError(f'{key} 需要按拇食中无小排列的五个正权重')
+        pos_scale = np.sqrt(task['position_weights'])
+        rot_sigma, wrist_sigma = float(task['distal_sigma_rad']), float(task['wrist_delta_sigma_m'])
+        if not np.isfinite([rot_sigma, wrist_sigma]).all() or min(rot_sigma, wrist_sigma) <= 0:
+            raise ValueError('末节和腕部运动误差尺度必须为正数')
+        bone_weight_mask[:, 2::3] *= (np.sqrt(task['rotation_weights']) *
+                                      np.sqrt(15) * settings.bone_sigma_rad / rot_sigma)
+        wrist_path = reference['wrist'] + recorded_wrist - recorded_wrist[0]
+        if task.get('pip_sigma_rad') is not None:
+            flex_scale = float(task['pip_sigma_rad'])
+            if not np.isfinite(flex_scale) or flex_scale <= 0:
+                raise ValueError('pip_sigma_rad 必须为正数')
+            # Match MCP-PIP-DIP bend including the robot mesh's neutral angle.
+            nodes = observed[:, 5:].reshape(count, 4, 4, 3)[:, :, :3]
+            segments = np.diff(nodes, axis=2)
+            if (np.linalg.norm(segments, axis=-1) < 1e-6).any():
+                raise ValueError('无法从退化指节计算弯曲角')
+            u, v = segments[:, :, 0], segments[:, :, 1]
+            bend = np.arctan2(np.linalg.norm(np.cross(u, v), axis=-1), (u*v).sum(-1))
+            columns = [6 + kin.controls.index(f'right_{f}_joint_3') for f in FINGERS[1:]]
+            neutral = seed.copy()
+            neutral[columns] = 0.
+            kin.evaluate(neutral)
+            links = kin.data.xpos[kin.bone_ids[3:]].reshape(4, 3, 3)
+            a, b = np.diff(links, axis=1).transpose(1, 0, 2)
+            axes = kin.data.xaxis[kin.joint_ids[columns]]
+            rest = np.arctan2((np.cross(a, b)*axes).sum(-1), (a*b).sum(-1))
+            flex_target = np.maximum(0., bend - rest)
+            flex_jac = np.eye(dof)[columns] / flex_scale
     if tactile_active:
         from modules.offline_grasp.tactile_surface import (
             DEFAULT_ARM_KP, DEFAULT_ARM_TORQUE_LIMIT, DEFAULT_HAND_KP,
@@ -451,7 +489,9 @@ def solve_skeleton_replay(model, manifest, fingers, human_points, recorded_wrist
         hand_kp = float(tactile_guide.get('hand_kp', DEFAULT_HAND_KP))                        # 灵巧手关节 PD 刚度 (N·m/rad)，默认 3.0
         arm_ulim = float(tactile_guide.get('arm_torque_limit', DEFAULT_ARM_TORQUE_LIMIT))    # 机械臂关节力矩上限 (N·m)
         hand_ulim = float(tactile_guide.get('hand_torque_limit', DEFAULT_HAND_TORQUE_LIMIT)) # 灵巧手关节力矩上限 (N·m)
-        fixed_pads = palmar_pad_points(model)  # 机械手五指末节 link_4 局部坐标系下的指腹解剖中心点 (5, 3)
+        fixed_pads = tactile_guide.get('pad_locals_m')
+        if fixed_pads is None:
+            fixed_pads = palmar_pad_points(model)  # 机械手五指末节 link_4 局部坐标系下的指腹解剖中心点 (5, 3)
         surface_targets = np.full((count, 5, 3), np.nan)
         surface_normals = np.full((count, 5, 3), np.nan)
         surface_weight_mats = np.zeros((count, 5, 3, 3), dtype=float)
@@ -477,6 +517,18 @@ def solve_skeleton_replay(model, manifest, fingers, human_points, recorded_wrist
                     surface_weight_mats[i, f] = np.sqrt(contact_weight[i, f]) * (
                         nn / surface_sigma_m + (eye3 - nn) / surface_tangent_sigma_m)
 
+    if motion_task is not None:
+        tip_sigma = float(task['tip_sigma_m'])
+        joint_sigma = float(task['joint_sigma_m'])
+        if not np.isfinite([tip_sigma, joint_sigma]).all() or min(tip_sigma, joint_sigma) <= 0:
+            raise ValueError('末端及指节位置误差尺度必须为正数')
+        # The four finger MCP/PIP origins correspond to link_2/link_3.
+        # Position Jacobian rows 3,6,... are replaced by distal tips in evaluate().
+        knuckles = np.array([3, 4, 6, 7, 9, 10, 12, 13])
+        knuckle_targets = observed[:, [5, 6, 9, 10, 13, 14, 17, 18]]
+    elif task is not None:
+        surface_weight_mats *= pos_scale[None, :, None, None]
+
     def pose(q, index, jacobian=False):
         """单帧几何与触觉软约束残差向量 r(q)（非线性最小二乘最小化 0.5 * ||r(q)||^2）。"""
         k = kin.evaluate(q, derivatives=jacobian,
@@ -493,6 +545,16 @@ def solve_skeleton_replay(model, manifest, fingers, human_points, recorded_wrist
             thumb_keep = f_mask[0]
             pinch_keep = f_mask[0] * f_mask[1:]
             shape_keep = f_mask
+        if task is not None:
+            # No precision grip requirement during sustained kneading.
+            thumb_keep = 0.
+            pinch_keep = np.zeros(4)
+            shape_keep = f_mask
+        if motion_task is not None:
+            # Robot mount and FZMotion wrist are not homologous points.
+            shape_keep = np.zeros(5)
+            tip_weight = (pos_scale * f_mask / tip_sigma)[:, None]
+            joint_weight = np.repeat(f_mask[1:], 2)[:, None] / joint_sigma
         parts = [
             # [约束 1] 自由空间拇指末端 3D 位置跟踪：(p_thumb - p_thumb_target) * thumb_keep / thumb_sigma_m (3维)
             thumb_keep * (k['tips'][0] - tip_target[index, 0]) / settings.thumb_sigma_m,
@@ -513,6 +575,14 @@ def solve_skeleton_replay(model, manifest, fingers, human_points, recorded_wrist
         wrist_error, wrist_jac = rotation_error(k['wrist_rotation'], target_r[index],
                                                k['wrist_rotation_jac'] if jacobian else None)
         parts.append(wrist_error / settings.wrist_sigma_rad)
+        if task is not None:
+            parts.append((k['wrist'] - wrist_path[index]) / wrist_sigma)
+            if flex_scale is not None:
+                parts.append((q[columns] - flex_target[index]) / flex_scale)
+        if motion_task is not None:
+            parts.append(((k['tips'] - tip_target[index]) * tip_weight).ravel())
+            joints = kin.data.xpos[kin.bone_ids[knuckles]]
+            parts.append(((joints - knuckle_targets[index]) * joint_weight).ravel())
         if tactile_active:
             w = contact_weight[index]
             # [约束 6] 触觉门控的指腹表面位置贴合约束（法向紧贴 + 切向柔顺，5×3 = 15维）：
@@ -539,6 +609,14 @@ def solve_skeleton_replay(model, manifest, fingers, human_points, recorded_wrist
             np.reshape(bone_jac * b_mask[:, None, None], (-1, dof)) / (np.sqrt(15) * settings.bone_sigma_rad),
             wrist_jac / settings.wrist_sigma_rad,
         ]
+        if task is not None:
+            derivatives.append(k['wrist_jac'] / wrist_sigma)
+            if flex_scale is not None:
+                derivatives.append(flex_jac)
+        if motion_task is not None:
+            derivatives.append((k['tip_jac'] * tip_weight[:, :, None]).reshape(-1, dof))
+            derivatives.append((k['link_origin_jac'][knuckles] *
+                                joint_weight[:, :, None]).reshape(-1, dof))
         if tactile_active:
             w = contact_weight[index]
             derivatives.append(

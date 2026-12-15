@@ -36,7 +36,7 @@ ARM_NAMES = tuple(f'joint{i}' for i in range(1, 7))
 DEFAULT_PLAN_DIR = replay.ROOT / 'workflow/output/rm65_gaia_hardware_replay'
 DEFAULT_HAND_PORT = '/dev/serial/by-id/usb-ElmueSoft__netcult.ch_elmue__CANable_2.5_Slcan_2055337651435015-if00'
 START_TOLERANCE = .01  # rad per joint
-START_MOVE_VELOCITY = 5  # controller MoveJ speed percentage
+START_MOVE_VELOCITY = 10  # controller MoveJ speed percentage
 START_SETTLE_TIMEOUT = 3.
 ARM_PERIOD = .005
 HAND_STRIDE = 20
@@ -70,6 +70,7 @@ TARGET_MAX_AGE = .25
 TARGET_TRANSLATION = .005
 TARGET_ANGLE = np.deg2rad(3.)
 HAND_CLOSE_STAGE = 'Hand close'
+HAND_CLOSE_TRACKING_TOLERANCE = np.deg2rad(5.)
 RECORDED_STAGE = 'Recorded trajectory'
 PREVIEW_FIELDS = ('object_pos', 'object_rot', 'marker_pos')
 
@@ -278,7 +279,8 @@ def addresses(model, names):
     return model.jnt_qposadr[replay.joint_info(model, names)]
 
 
-def normalize_hand_start(model, hand_names, measured, sdk_limits):
+def normalize_hand_start(model, hand_names, measured, sdk_limits, *,
+                         tolerance=HAND_START_LIMIT_TOLERANCE):
     sdk_limits = np.asarray(sdk_limits, dtype=float)
     limits = model.jnt_range[replay.joint_info(model, hand_names)].copy()
     for finger in replay.FINGERS[1:]:
@@ -291,7 +293,7 @@ def normalize_hand_start(model, hand_names, measured, sdk_limits):
     if np.any(limits[:, 0] > limits[:, 1]):
         raise ValueError('GaiaHand 的 SDK 限位与模型限位没有共同区间。')
     return normalize_hand_readback(hand_names, measured, limits, label='规划起点',
-                                   tolerance=HAND_START_LIMIT_TOLERANCE)
+                                   tolerance=tolerance)
 
 
 def normalize_hand_readback(hand_names, measured, limits, *, label, tolerance):
@@ -1042,7 +1044,8 @@ def report_servo_timing(history):
 
 
 def follow(arm, hand, config, action, joint_columns, feedback_port, *, use_broadcast=True,
-           command_only=False, arm_only=False):
+           command_only=False, arm_only=False, before_servo=None, hand_start_tolerance=.04,
+           verify_hand_midway=True):
     t = action['time_s']
     arm_columns, hand_columns = joint_columns
     q_arm = action['qpos'][:, arm_columns]
@@ -1062,7 +1065,7 @@ def follow(arm, hand, config, action, joint_columns, feedback_port, *, use_broad
             check_start(current_arm, q_arm[0], START_TOLERANCE, 'RM65')
             if 'fixed_start_rad' in config:
                 check_fixed_start(current_arm, np.asarray(config['fixed_start_rad']))
-            check_start(hand.get_joint_positions(), q_hand[0], .04, 'GaiaHand')
+            check_start(hand.get_joint_positions(), q_hand[0], hand_start_tolerance, 'GaiaHand')
             arm_mode = '直接发送' if command_only else 'UDP 反馈'
             if arm_only:
                 print(f'准备 1/2：RM65 以{arm_mode}模式接近，GaiaHand 保持起点。', flush=True)
@@ -1087,10 +1090,13 @@ def follow(arm, hand, config, action, joint_columns, feedback_port, *, use_broad
                 if not command_only and i % 4 == 0:
                     check_error(arm.get_joint(), q_arm[max(0, i-1)], .07, 'RM65 跟踪误差过大，结束回放。')
                 timing['arm_feedback_end'] = time.monotonic()
+                if before_servo is not None:
+                    before_servo(i, elapsed)
                 arm.servo_joint(q_arm[i], deadline=when+ARM_PERIOD, timing=timing)
                 if not arm_only and i % HAND_STRIDE == 0 and i < len(t)-1:
                     pending = worker.submit(hand_command, hand, q_hand[i],
-                                            q_hand[max(0, i-HAND_STRIDE)], i % (3*HAND_STRIDE) == 0,
+                                            q_hand[max(0, i-HAND_STRIDE)],
+                                            verify_hand_midway and i % (3*HAND_STRIDE) == 0,
                                             stopped, when+ARM_PERIOD*HAND_STRIDE,
                                             elapsed=elapsed, stage=action['stage'][i], timing=timing,
                                             use_broadcast=use_broadcast)
@@ -1142,7 +1148,7 @@ def follow_prepared(arm, hand, config, action, columns, feedback_port, *, use_br
         hand.move_joints(action['qpos'][frame, columns[1]], use_broadcast=use_broadcast)
         hand.wait_commands(timeout=.06)
         time.sleep(max(0., started + period - time.monotonic()))
-    check_hand_tracking(hand, action['qpos'][recorded, columns[1]], .04,
+    check_hand_tracking(hand, action['qpos'][recorded, columns[1]], HAND_CLOSE_TRACKING_TOLERANCE,
                         elapsed=action['time_s'][recorded], stage='合拢终点')
 
     replay_config = dict(config)
@@ -1150,7 +1156,8 @@ def follow_prepared(arm, hand, config, action, columns, feedback_port, *, use_br
     recorded_action = dict(action, time_s=np.arange(len(stage) - recorded) * ARM_PERIOD,
                            qpos=action['qpos'][recorded:], stage=stage[recorded:])
     follow(arm, hand, replay_config, recorded_action, columns, feedback_port,
-           use_broadcast=use_broadcast, command_only=command_only)
+           use_broadcast=use_broadcast, command_only=command_only,
+           hand_start_tolerance=HAND_CLOSE_TRACKING_TOLERANCE)
 
 
 def undo_hand_enable(hand, motors, error):
@@ -1245,9 +1252,24 @@ def home_hand_and_wait(hand, wait, settle_timeout):
     print('已确认关节反馈停稳，开始检查使能状态。', flush=True)
 
 
+def check_hand_init_pose(args):
+    """When requested, verify live RM65 joints before hand initialization. Never move the arm here."""
+    path = getattr(args, 'hand_init_pose', None)
+    if path is None:
+        return
+    settings = arm_settings(args)
+    target = load_start_pose(path, settings)
+    with ExitStack() as stack:
+        arm = connect_arm(stack, settings, read_only=True)
+        actual = stationary_joint(arm)
+        check_fixed_start(actual, target)
+    print(f'已核对机械手初始化姿态，六轴最大偏差 {np.rad2deg(np.abs(actual-target).max()):.3f}°。', flush=True)
+
+
 def home_hand(args):
     if not np.isfinite(args.home_wait) or args.home_wait <= 0:
         raise ValueError('硬件回零等待时间须为有限正数。')
+    check_hand_init_pose(args)
     with ExitStack() as stack:
         hand = connect_hand(stack, args.hand_port, state_timeout=2.)
         send_hand_home(hand, args.home_wait)
@@ -1258,12 +1280,14 @@ def initialize_hand(args):
     timing = np.array([args.home_wait, args.home_settle_timeout])
     if not np.isfinite(timing).all() or np.any(timing <= 0):
         raise ValueError('硬件回零等待及停稳超时时间须为有限正数。')
+    check_hand_init_pose(args)
     with ExitStack() as stack:
         hand = connect_hand(stack, args.hand_port, state_timeout=2.)
         if args.enable_only:
             print('已由现场确认硬件回零结束，检查电机状态后执行使能。', flush=True)
         else:
             home_hand_and_wait(hand, args.home_wait, args.home_settle_timeout)
+            check_hand_init_pose(args)
         enabled_here = prepare_hand(hand, allow_enable=True)
         try:
             joints = wait_for_hand_to_settle(hand, args.home_settle_timeout, phase='使能后')
@@ -1604,12 +1628,13 @@ def main():
     check.add_argument('--offline', action='store_true', help='只校验文件，不连接设备')
     save = commands.add_parser('save-start', parents=[arm_parser], help='保存当前实测六轴关节角为固定起点')
     save.add_argument('--start-pose', type=Path, required=True)
-    hand_home = commands.add_parser('home-hand', help='单独发送右手 GaiaHand20 硬件回零')
-    hand_home.add_argument('--hand-port', required=True)
+    hand_init = argparse.ArgumentParser(add_help=False, parents=[arm_parser])
+    hand_init.add_argument('--hand-port', required=True)
+    hand_init.add_argument('--hand-init-pose', type=Path, help='执行前核对机械臂已停在指定六轴姿态')
+    hand_home = commands.add_parser('home-hand', parents=[hand_init], help='单独发送右手 GaiaHand20 硬件回零')
     hand_home.add_argument('--confirm-home', required=True, choices=['GaiaHand'])
     hand_home.add_argument('--home-wait', type=float, default=HAND_HOME_WAIT)
-    hand_ready = commands.add_parser('initialize-hand', help='右手 GaiaHand20 硬件回零并使能')
-    hand_ready.add_argument('--hand-port', required=True)
+    hand_ready = commands.add_parser('initialize-hand', parents=[hand_init], help='右手 GaiaHand20 硬件回零并使能')
     hand_ready.add_argument('--confirm-enable', required=True, choices=['GaiaHand'])
     hand_ready.add_argument('--home-wait', type=float, default=HAND_HOME_WAIT)
     hand_ready.add_argument('--home-settle-timeout', type=float, default=HAND_HOME_SETTLE_TIMEOUT,

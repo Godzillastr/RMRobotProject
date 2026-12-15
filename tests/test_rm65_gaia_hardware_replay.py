@@ -500,7 +500,7 @@ class HardwareReplayTests(unittest.TestCase):
             arm.move_joint.side_effect = lambda *a, **kw: setattr(arm.get_joint, 'return_value', target)
             initialize(args)
             np.testing.assert_allclose(arm.move_joint.call_args.args[0], target)
-            self.assertEqual(arm.move_joint.call_args.kwargs, {'move_velocity': 5})
+            self.assertEqual(arm.move_joint.call_args.kwargs, {'move_velocity': 10})
             initialize(args)
             arm.move_joint.assert_called_once()
             with self.assertRaises(FileExistsError):

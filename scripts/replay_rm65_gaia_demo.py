@@ -12,7 +12,10 @@ import numpy as np
 from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 
-from replay_recording import UNIT_TO_M
+if __package__:
+    from .replay_recording import UNIT_TO_M
+else:
+    from replay_recording import UNIT_TO_M
 
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -25,6 +25,7 @@ class RecordingInputs:
     rigid_id: int
     marker_ids: tuple[int, int, int]
     digests: dict[str, str]
+    allow_partial_hand: bool = False
 
     def provenance(self):
         return dict(path=str(self.path), start_s=self.start, end_s=self.end, **self.digests)
@@ -117,7 +118,8 @@ def load_recording(path, start=None, end=None):
     except (KeyError, TypeError) as error:
         raise ValueError(f'录制清单或轨迹字段无效：{error}') from error
     return RecordingInputs(path, source, wrist, hand_dir, hand_manifest, start, end,
-                           unit, rigid_name, rigid_id, marker_ids, digests)
+                           unit, rigid_name, rigid_id, marker_ids, digests,
+                           allow_partial_hand=manifest.get("allow_partial_hand") is True)
 
 
 def resolve_recording(args):

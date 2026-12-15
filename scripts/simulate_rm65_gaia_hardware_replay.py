@@ -164,7 +164,7 @@ def build_offline_plan(recording, target, calibration, calib_meta, arm_start_rad
     nail_offsets = np.array([nail_dict[finger] for finger in workflow.replay.FINGERS], dtype=float)
 
     solver_settings, skeleton_reference = load_solver_settings(args.reference_plan, args.trajectory_mode)
-    allow_partial = bool(json.loads(recording.path.read_text(encoding='utf-8')).get('allow_partial_hand', False))
+    allow_partial = recording.allow_partial_hand
 
     print(f'RM65 起点关节角 (°)：{np.round(np.rad2deg(arm_start_rad), 2).tolist()}', flush=True)
     workflow.print_base_pose(f'目标对象 {recording.rigid_name}', target)
@@ -281,7 +281,13 @@ def parse_args(argv=None):
     parser.add_argument('--speed', type=plan_preview.positive_float, default=1.0, help='录制段回放倍速')
     parser.add_argument('--preparation-speed', type=plan_preview.positive_float, help='准备段回放倍速')
     parser.add_argument('--video', type=Path, help='将仿真渲染保存为 MP4（不弹出交互窗口）')
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.recording.resolve() == DEFAULT_SESSION.resolve():
+        if args.start is None:
+            args.start = 3.01
+        if args.end is None:
+            args.end = 40.0
+    return args
 
 
 def main(argv=None):

@@ -28,7 +28,7 @@ def run_replay(command, *options):
     LOGS.mkdir(parents=True, exist_ok=True)
     path = LOGS / f'{datetime.now():%Y%m%dT%H%M%S_%f}_{command}.log'
     with TemporaryDirectory(prefix='rm65-gaia-') as deps, path.open('x', encoding='utf-8') as log:
-        if command != 'preview' and '--offline' not in options:
+        if command not in ('preview', 'save-start', 'initialize') and '--offline' not in options:
             check = subprocess.run([str(PYTHON), '-c', 'import serial'], cwd=ROOT, capture_output=True)
             if check.returncode:
                 if not (SERIAL / '__init__.py').is_file():

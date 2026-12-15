@@ -62,7 +62,8 @@ def build_action(model, target, qpos, args, *, first_frame_warmup=0):
                    skeleton_settings=getattr(args, 'skeleton_solver_settings', None))
     if recording is not None:
         paths = (recording.wrist, recording.hand_dir, recording.source)
-        options.update(rigid_id=recording.rigid_id, marker_ids=recording.marker_ids, unit=recording.unit)
+        options.update(rigid_id=recording.rigid_id, marker_ids=recording.marker_ids, unit=recording.unit,
+                       allow_partial_hand=recording.allow_partial_hand)
     action = replay.build(model, *paths, ako_thumb_anchor=True, start=args.start, end=args.end,
                           live_object_pose=target, initial_qpos=qpos,
                           first_frame_warmup=first_frame_warmup, **options)
