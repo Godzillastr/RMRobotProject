@@ -31,12 +31,14 @@ class AdmittanceController:
     """将固定参数导纳产生的 TCP 速度转换为候选关节角。"""
 
     def __init__(self, model: RM65Kinematics, initial_pose, mass, damping, stiffness, dt, *,
-                 tool_transform=None, velocity_limits=None, max_joint_speed=1.5):
+                 tool_transform=None, velocity_limits=None, max_joint_speed=1.5,
+                 task_rotation=None):
         self._kinematics = model
         self._joint_limits = model.joint_limits
         self._tool = np.eye(4) if tool_transform is None else check_SE3(tool_transform).copy()
         self._admittance = AdmittanceModel(
-            initial_pose, mass, damping, stiffness, dt, velocity_limits=velocity_limits
+            initial_pose, mass, damping, stiffness, dt,
+            velocity_limits=velocity_limits, task_rotation=task_rotation,
         )
         self._dt = float(dt)
         self._max_joint_speed = float(_finite_array(max_joint_speed, (), "max_joint_speed"))
@@ -58,6 +60,13 @@ class AdmittanceController:
         """重置导纳位姿，初始速度默认六轴为零。"""
         with self._lock:
             self._admittance.reset(initial_pose, initial_velocity=initial_velocity)
+
+    def set_parameters(self, *, mass=None, damping=None, stiffness=None, task_rotation=None):
+        """更新底层导纳的对角 M/D/K 或任务坐标系旋转。"""
+        with self._lock:
+            self._admittance.set_parameters(
+                mass=mass, damping=damping, stiffness=stiffness, task_rotation=task_rotation
+            )
 
     def step(self, command_joint, measured_wrench, target_pose, *, desired_wrench=None,
              feedforward_wrench=None, target_velocity=None, target_acceleration=None):

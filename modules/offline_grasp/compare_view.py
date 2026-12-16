@@ -94,7 +94,8 @@ def run_viewer(planning_dir, simulation_dir, *, fps=20, speed=1.0, paused=False,
 def show_hands(sample_t, human_sub, gaia_pts, cube_pos=None, cube_rot=None, *,
                fps=20, speed=1.0, paused=False, save_mp4=None,
                human_label='动捕人手 21点', robot_label=None, title_prefix='21 关键点 3D 对比',
-               pad_targets=None, shoulder_view=None, shoulder_span_mm=None, shoulder_line_mm=None):
+               pad_targets=None, shoulder_view=None, shoulder_span_mm=None, shoulder_line_mm=None,
+               extra_hand_pts=None, extra_hand_label=None, extra_hand_color='tab:green'):
     """Render time-aligned 21-point skeletons in mm, optionally with a grasped cube."""
     matplotlib.use('Agg' if save_mp4 else 'TkAgg')
     import matplotlib.pyplot as plt
@@ -110,6 +111,8 @@ def show_hands(sample_t, human_sub, gaia_pts, cube_pos=None, cube_rot=None, *,
     ax.set_facecolor('#f4f7fb')
 
     all_pts = np.concatenate([human_sub.reshape(-1, 3), gaia_pts.reshape(-1, 3)])
+    if extra_hand_pts is not None:
+        all_pts = np.concatenate([all_pts, np.asarray(extra_hand_pts, float).reshape(-1, 3)])
     if shoulder_span_mm is not None:
         ax.plot([-shoulder_span_mm, 0], [0, 0], [0, 0], 'o-', color='darkorange', lw=1.5,
                 label='肩线 · 目标肩为原点')
@@ -138,6 +141,9 @@ def show_hands(sample_t, human_sub, gaia_pts, cube_pos=None, cube_rot=None, *,
     g_label = robot_label if robot_label is not None else ('Gaia 运动学' if shoulder_span_mm is not None else '仿真 GaiaHand 21点')
     g_lines = [ax.plot([], [], [], 'o-', color='tab:red', lw=2, ms=3,
                        label=g_label if i == 0 else None)[0] for i in range(5)]
+    e_lines = ([ax.plot([], [], [], 'o-', color=extra_hand_color, lw=2, ms=3,
+                        label=(extra_hand_label or 'GaiaHand 重定向') if i == 0 else None)[0]
+                for i in range(5)] if extra_hand_pts is not None else [])
     c_lines = [ax.plot([], [], [], '-', color='gray', lw=1.2, alpha=0.8)[0] for _ in CUBE_EDGES] if cube_pos is not None else []
     markers = [] if pad_targets is None else ax.plot(
         [], [], [], 'x', color='seagreen', ms=9, mew=2, label='指腹球心目标')
@@ -160,6 +166,11 @@ def show_hands(sample_t, human_sub, gaia_pts, cube_pos=None, cube_rot=None, *,
         for line, ch in zip(g_lines, CHAINS):
             pts = gp[list(ch)]
             line.set_data_3d(pts[:, 0], pts[:, 1], pts[:, 2])
+        if extra_hand_pts is not None:
+            ep = extra_hand_pts[frame]
+            for line, ch in zip(e_lines, CHAINS):
+                pts = ep[list(ch)]
+                line.set_data_3d(pts[:, 0], pts[:, 1], pts[:, 2])
         if cube_pos is not None:
             corners = CUBE_CORNERS @ cube_rot[frame].T + cube_pos[frame]
             for line, (a, b) in zip(c_lines, CUBE_EDGES):
@@ -178,7 +189,7 @@ def show_hands(sample_t, human_sub, gaia_pts, cube_pos=None, cube_rot=None, *,
                 artist.set_segments(np.stack([start,start+vectors*14],axis=1))
             caption += '\n末节误差 (°)  ' + '  '.join(f'{k} {e:.1f}' for k,e in zip('拇食中无小',shoulder_view['error_deg'][frame]))
         title.set_text(caption)
-        return h_lines + g_lines + c_lines + markers + triads + [title]
+        return h_lines + g_lines + e_lines + c_lines + markers + triads + [title]
 
     if save_mp4:
         anim = FuncAnimation(fig, draw_frame, frames=len(sample_t), interval=1000 / fps, blit=False)

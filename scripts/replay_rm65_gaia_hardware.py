@@ -112,7 +112,7 @@ def spline_peaks(curve):
     return vmax, amax
 
 
-def retime(t, q, arm, hand, minimum_scale, *, settle=.8, preparation=False):
+def retime(t, q, arm, hand, minimum_scale, *, settle=.8, preparation=False, fixed_hold=False):
     arm_rate = PREPARATION_ARM_RATE if preparation else ARM_RATE
     hand_rate = PREPARATION_HAND_RATE if preparation else HAND_RATE
     # Repeat both endpoints so adjoining segments and the final hold meet at rest.
@@ -125,10 +125,20 @@ def retime(t, q, arm, hand, minimum_scale, *, settle=.8, preparation=False):
     scale = max(minimum_scale, 1.02*max(
         vmax[arm].max()/arm_rate[0], np.sqrt(amax[arm].max()/arm_rate[1]),
         vmax[hand].max()/hand_rate[0], np.sqrt(amax[hand].max()/hand_rate[1])))
-    duration = scale*t[-1] + settle
-    frames = int(np.ceil(duration/(ARM_PERIOD*HAND_STRIDE))) * HAND_STRIDE
+    if fixed_hold:
+        # t[-1] is only the duplicated endpoint needed for zero PCHIP slope.
+        # Align the boundary by stretching motion, not the requested hold.
+        end = t[-2]
+        hold_frames = int(np.ceil(settle / ARM_PERIOD))
+        frames = int(np.ceil((scale * end / ARM_PERIOD + hold_frames) / HAND_STRIDE)) * HAND_STRIDE
+        scale = (frames - hold_frames) * ARM_PERIOD / end
+    else:
+        duration = scale*t[-1] + settle
+        frames = int(np.ceil(duration/(ARM_PERIOD*HAND_STRIDE))) * HAND_STRIDE
     actual_t = np.arange(frames+1) * ARM_PERIOD
     actual_q = curve(np.minimum(actual_t/scale, t[-1]))
+    if fixed_hold:
+        actual_q[frames - hold_frames:] = q[-1]
     np.clip(actual_q, q.min(axis=0), q.max(axis=0), out=actual_q)
     return actual_t, actual_q, scale
 

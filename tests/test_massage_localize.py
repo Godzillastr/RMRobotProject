@@ -83,9 +83,11 @@ class ShoulderRelocationTest(unittest.TestCase):
             save_target_json(json_path, located, cal, read_live_rigid1=False)
             reused = save_cycle_from_json(motion, json_path, tmp_dir)
             with np.load(located) as orig, np.load(reused) as dst:
-                np.testing.assert_allclose(dst["q_rad"], orig["q_rad"], atol=1e-6)
-                np.testing.assert_allclose(dst["T_delta"], orig["T_delta"], atol=1e-6)
+                np.testing.assert_allclose(
+                    dst["T_base_shoulder"], orig["T_base_shoulder"], atol=1e-6
+                )
                 np.testing.assert_allclose(
                     dst["shoulders_base_m"], orig["shoulders_base_m"], atol=1e-6
                 )
                 self.assertLess(dst["fk_error_mm"].max(), 0.001)
+                self.assertLess(dst["fk_error_deg"].max(), 0.001)

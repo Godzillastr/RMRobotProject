@@ -94,32 +94,123 @@ class Sleeves:
         return np.stack([a for _, a in part])
 
 
+class PadSleeves:
+    """TG629-L responses in Gaia order. No ADC-to-newton conversion."""
+
+    def __init__(self, calibration, limit):
+        if calibration is None or limit is None:
+            raise ValueError("指腹模式必须提供 TG629-L 标定和五指单点 ADC 停机阈值")
+        with np.load(calibration) as cal:
+            self.zero = cal["baseline"].astype(float)
+            self.limit = np.asarray(limit, float)
+            noise, response = cal["noise"], cal["response"]
+            self.address = str(cal["address"]) or None
+            if (not np.array_equal(cal["order"], ORDER) or self.zero.shape != (5, 9)
+                    or noise.shape != (5,) or response.shape != (5, 5)
+                    or self.limit.shape != (5,) or not all(np.isfinite(x).all()
+                    for x in (self.zero, noise, response, self.limit))
+                    or (self.zero < 0).any() or (noise < 0).any()
+                    or not np.array_equal(response.argmax(1), np.arange(5))):
+                raise ValueError("指套标定、通道或五指停机阈值无效")
+            self.floor = np.maximum(3 * noise, 5)
+            self.scale = response.diagonal()
+            if (np.any(self.scale <= self.floor) or np.any(self.limit <= self.floor)
+                    or np.any(self.limit >= 65535 - self.zero[ORDER].max(1))):
+                raise ValueError("指套响应或停机阈值落在噪声或量程之外")
+        self.reader = Sleeves(self.address)
+        self.last_contact = None
+        self.first_contact = None
+        self.tracking = False
+
+    def connect(self, stack, *, max_drift_adc=150.0):
+        self.reader.connect(stack)
+        self.reader.limit = self.limit
+        self.reader.baseline = self.zero
+        rest = self.reader.collect(.5)
+        live_zero = np.median(rest, axis=0)
+        drift = abs(live_zero - self.zero)[ORDER].max(1)
+        drift_limit = np.minimum(np.maximum(float(max_drift_adc), 0.35 * self.scale), 0.5 * self.limit)
+        if np.any(drift > drift_limit):
+            raise RuntimeError(
+                f"指套空载基线漂移过大或已有接触，请检查空载状态或重新标定"
+                f"（拇食中无小漂移 {np.round(drift, 1).tolist()} ADC，"
+                f"允许上限 {np.round(drift_limit, 1).tolist()} ADC）"
+            )
+        if np.any(self.limit >= 65535 - live_zero[ORDER].max(1)):
+            raise RuntimeError("指套当前空载基线过高，停机阈值超出 ADC 量程")
+        self.zero = live_zero.astype(float)
+        self.reader.baseline = self.zero
+        print(
+            f"指套空载自动归零完成（相对标定漂移 {np.round(drift, 1).tolist()} ADC，"
+            f"上限 {np.round(drift_limit, 1).tolist()} ADC）",
+            flush=True,
+        )
+
+    def read(self):
+        self.reader.check()
+        stamp, raw = self.reader.samples[-1]
+        delta = (raw-self.zero)[ORDER]
+        if np.any(delta.max(1) >= self.limit):
+            raise RuntimeError("指套单点 ADC 增量达到停机阈值")
+        strength = np.maximum(0., top_two(delta)-self.floor) / (self.scale-self.floor)
+        if strength[0] > 0 and np.any(strength[1:] > 0):
+            if self.first_contact is None:
+                self.first_contact = stamp
+            self.last_contact = stamp
+        else:
+            self.first_contact = None
+            if self.tracking and stamp-self.last_contact > 250_000_000:
+                raise RuntimeError("指套双面响应持续丢失，停止按揉")
+        return strength
+
+    def require_contact(self):
+        self.read()
+        if self.first_contact is None or self.last_contact-self.first_contact < 100_000_000:
+            raise RuntimeError("合拢结束时未持续检测到拇指和至少一根其他手指的响应，禁止进入按摩")
+        self.tracking = True
+
+
 def calibrate(path, address=None):
     reader = Sleeves(address)
+    ranges = []
+
+    def collect(seconds):
+        start = len(reader.samples)
+        block = reader.collect(seconds)
+        ranges.append((start, start + len(block)))
+        return block
+
     with ExitStack() as stack:
         reader.connect(stack)
         input("保持当前手型，五指完全离开假人，按回车采集空载基线。")
-        rest = reader.collect(2)
+        rest = collect(2)
         zero = np.median(rest, axis=0)
         noise = np.percentile(np.abs(rest - zero), 99, axis=0)[ORDER].max(1)
         response = []
         for j, name in enumerate(("拇", "食", "中", "无名", "小")):
             input(f"轻按 Gaia {name}指的触觉区，保持其余手指空载，按回车并维持 1 秒。")
-            delta = reader.collect(1) - zero
+            delta = collect(1) - zero
             observed = np.median(top_two(delta[:, ORDER]), axis=0)
             print(name, "指，Gaia 顺序的 Top2 增量", observed.round(1))
             if observed.argmax() != j or observed[j] <= max(3 * noise[j], 5):
                 raise ValueError("反序映射或响应不符合预期，检查指套与通道")
             response.append(observed)
         input("松开所有指套，回车复查空载。")
-        last = reader.collect(1.0)
+        last = collect(1.0)
         if np.any(
             np.abs(np.median(last, axis=0) - zero)[ORDER].max(1)
             > np.maximum(5 * noise, 30)
         ):
             raise ValueError("基线漂移，请重新测量")
-    np.savez(
+    # Keep the transitions between prompts, too. Ranges refer to the saved trace.
+    first = ranges[0][0]
+    samples = reader.samples[first:ranges[-1][1]]
+    np.savez_compressed(
         path,
+        received_ns=np.array([stamp for stamp, _ in samples], dtype=np.int64),
+        raw_adc=np.stack([raw for _, raw in samples]),
+        calibration_ranges=np.asarray(ranges) - first,
+        device="TG629-L",
         baseline=zero,
         noise=noise,
         response=response,
@@ -216,6 +307,20 @@ def initialize_hardware(
     confirm=input,
 ):
     """Check, optionally move/home, and enable RM65-B and GaiaHand20 in one step."""
+    arm_state = initialize_arm(
+        config, enable_arm=enable_arm, move_arm_to_pose=move_arm_to_pose,
+        arm_pose_file=arm_pose_file, confirm=confirm,
+    )
+    hand_state = initialize_hand(
+        config, hand_home=hand_home, hand_enable=hand_enable,
+        hand_zero_open=hand_zero_open, confirm=confirm,
+    )
+    return {**arm_state, **hand_state}
+
+
+def initialize_arm(config, *, enable_arm=True, move_arm_to_pose=False,
+                   arm_pose_file=None, confirm=input):
+    """Initialize only RM65. A dedicated UI action can supply confirm=None."""
     arm_cfg = dict(
         robot_host=config["robot_host"],
         robot_port=config["robot_port"],
@@ -232,16 +337,16 @@ def initialize_hardware(
                 if not arm.is_enabled():
                     if not enable_arm:
                         raise ValueError("机械臂未使能，无法执行回位")
-                    if confirm("确认 RM65 周围安全后按回车上使能（输入 n 取消）：").strip().lower() == "n":
+                    if confirm is not None and confirm("确认 RM65 周围安全后按回车上使能（输入 n 取消）：").strip().lower() == "n":
                         raise RuntimeError("已取消机械臂上使能")
                     arm.enable()
-                if confirm("确认 RM65 空载且回位路径全程净空，输入「回位」执行 10% MoveJ：").strip() != "回位":
+                if confirm is not None and confirm("确认 RM65 空载且回位路径全程净空，输入「回位」执行 10% MoveJ：").strip() != "回位":
                     raise RuntimeError("已取消机械臂回位")
                 arm.move_joint(target, move_velocity=hw.START_MOVE_VELOCITY)
                 arm_joints = hw.wait_for_arm_at_start(arm, target)
                 hw.check_fixed_start(arm_joints, target)
         elif enable_arm and not arm.is_enabled():
-            if confirm("确认 RM65 周围安全后按回车上使能六轴（输入 n 取消）：").strip().lower() == "n":
+            if confirm is not None and confirm("确认 RM65 周围安全后按回车上使能六轴（输入 n 取消）：").strip().lower() == "n":
                 raise RuntimeError("已取消机械臂上使能")
             arm.enable()
         arm_enabled = bool(arm.is_enabled())
@@ -251,6 +356,12 @@ def initialize_hardware(
         flush=True,
     )
 
+    return dict(arm_enabled=arm_enabled, arm_joint=arm_joints)
+
+
+def initialize_hand(config, *, hand_home=False, hand_enable=True,
+                    hand_zero_open=True, confirm=input):
+    """Initialize only GaiaHand. A dedicated UI action can supply confirm=None."""
     with ExitStack() as stack:
         hand = hw.connect_hand(stack, config["hand_port"], state_timeout=2.0)
         if tuple(hand.joint_names) != HAND_NAMES:
@@ -261,14 +372,14 @@ def initialize_hardware(
             raise ValueError(f"GaiaHand 电机异常：反馈 {len(statuses)}/16，故障 {faults}")
         confirmed_motion = False
         if hand_home:
-            if confirm("确认 GaiaHand 空载且手指周围无干涉，输入「回零」执行硬件机械回零：").strip() != "回零":
+            if confirm is not None and confirm("确认 GaiaHand 空载且手指周围无干涉，输入「回零」执行硬件机械回零：").strip() != "回零":
                 raise RuntimeError("已取消机械手硬件回零")
             confirmed_motion = True
             hw.home_hand_and_wait(hand, hw.HAND_HOME_WAIT, hw.HAND_HOME_SETTLE_TIMEOUT)
             statuses = hand.get_motor_statuses()
         pending = [i for i, s in statuses.items() if s["fsm_state"] != 7]
         if hand_enable and pending:
-            if not confirmed_motion and confirm(
+            if not confirmed_motion and confirm is not None and confirm(
                 f"GaiaHand 有 {len(pending)} 个电机未使能，确认手指周围无干涉后按回车上使能（输入 n 取消）："
             ).strip().lower() == "n":
                 raise RuntimeError("已取消机械手上使能")
@@ -285,7 +396,7 @@ def initialize_hardware(
             and enabled_count == 16
             and np.max(np.abs(hand_joints)) > hw.HAND_ZERO_TOLERANCE
         ):
-            if not confirmed_motion and confirm(
+            if not confirmed_motion and confirm is not None and confirm(
                 f"GaiaHand 当前最大偏移 {np.degrees(np.max(np.abs(hand_joints))):.2f}°，"
                 "确认无干涉后按回车软件回零张开到 0°（输入 n 跳过）："
             ).strip().lower() == "n":
@@ -309,12 +420,7 @@ def initialize_hardware(
             f"GaiaHand 初始化：{enabled_count}/16 轴已使能，最大偏离 0° {np.degrees(np.max(np.abs(hand_joints))):.2f}°",
             flush=True,
         )
-    return dict(
-        arm_enabled=arm_enabled,
-        arm_joint=arm_joints,
-        hand_enabled=enabled_count,
-        hand_joint=hand_joints,
-    )
+    return dict(hand_enabled=enabled_count, hand_joint=hand_joints)
 
 
 def _follow_staged_massage(
@@ -625,9 +731,12 @@ def read_sleeves(out, seconds=3.0, address=None):
     return path
 
 
-def _hover_and_descent(robot, limits, q_prim0, hover_height_m, steps=20):
-    """Solve Cartesian vertical corridor from primitive start upward by hover_height_m."""
+def _hover_and_descent(robot, limits, q_prim0, hover_height_m, hover_back_vec=None, steps=20):
+    """Solve Cartesian corridor from primitive start to hover offset (vertical + optional horizontal pullback)."""
     tf0 = robot.forward(q_prim0)
+    offset = np.array([0.0, 0.0, float(hover_height_m)], float)
+    if hover_back_vec is not None:
+        offset = offset + np.asarray(hover_back_vec, float).reshape(3)
 
     def solve_ik(goal, guess):
         def residual(a):
@@ -647,11 +756,12 @@ def _hover_and_descent(robot, limits, q_prim0, hover_height_m, steps=20):
     upward = [np.asarray(q_prim0, float)]
     for s in np.linspace(0.0, 1.0, steps + 1)[1:]:
         goal = tf0.copy()
-        goal[2, 3] += float(s) * hover_height_m
+        goal[:3, 3] = tf0[:3, 3] + float(s) * offset
         nxt = solve_ik(goal, upward[-1])
         if nxt is None:
             raise ValueError(
-                f"上方悬停位 {hover_height_m * 1000:.0f} mm 超出 RM65 连续可达范围，请减小悬停高度。"
+                f"斜上方悬停位（高 {hover_height_m * 1000:.0f} mm，后退 {np.linalg.norm(offset[:2]) * 1000:.0f} mm）"
+                "超出 RM65 连续可达范围，请减小悬停高度或后退距离。"
             )
         upward.append(nxt)
     return upward[-1].copy(), np.asarray(upward[::-1], float)
@@ -668,6 +778,7 @@ def position_plan(
     start_hand=None,
     read_live=False,
     hover_height_m=0.10,
+    hover_back_m=0.0,
     hover_hold_s=1.0,
     prep_slowdown=3.0,
 ):
@@ -682,11 +793,13 @@ def position_plan(
         or not 1 <= slowdown <= 10
         or not 1 <= prep_slowdown <= 10
         or not 0.02 <= hover_height_m <= 0.30
+        or not 0.0 <= hover_back_m <= 0.15
         or not 0.2 <= hover_hold_s <= 5.0
     ):
-        raise ValueError("参数范围无效：周期 1–30、倍速 1–10、悬停高度 20–300 mm、悬停停顿 0.2–5 s")
+        raise ValueError("参数范围无效：周期 1–30、倍速 1–10、悬停高度 20–300 mm、后退 0–150 mm、停顿 0.2–5 s")
     sha = digest(source)
     with np.load(source) as motion:
+        palmar = bool(motion.get("palmar", False))
         q = motion["q_rad"]
         period = float(motion["period"])
         phase = motion["phase"]
@@ -739,7 +852,24 @@ def position_plan(
     hw.check_limits(arm_start[None], robot.joint_limits, "RM65 起点", joint_names=hw.ARM_NAMES)
     hw.check_limits(hand_start[None], hand_limits, "GaiaHand 起点", joint_names=HAND_NAMES)
 
-    q_hover, descent_arm = _hover_and_descent(robot, robot.joint_limits, q[0, :6], hover_height_m)
+    hover_back_vec = np.zeros(3, float)
+    if hover_back_m > 0.0:
+        if shoulders_base_m is not None:
+            x_sh = np.asarray(shoulders_base_m[1], float) - np.asarray(shoulders_base_m[0], float)
+            back = np.cross(x_sh, np.array([0.0, 0.0, 1.0]))
+        elif T_base_shoulder is not None:
+            back = -np.asarray(T_base_shoulder[:3, 1], float)
+            back[2] = 0.0
+        else:
+            raise ValueError("设置悬停后退距离需要定位文件中的双肩坐标或肩部坐标系")
+        norm = float(np.linalg.norm(back))
+        if norm < 1e-6:
+            raise ValueError("肩轴线接近竖直，无法计算水平垂直后退方向")
+        hover_back_vec = float(hover_back_m) * (back / norm)
+
+    q_hover, descent_arm = _hover_and_descent(
+        robot, robot.joint_limits, q[0, :6], hover_height_m, hover_back_vec=hover_back_vec
+    )
 
     def pack(arm_rows, hand_rows):
         rows = np.tile(model.qpos0, (len(arm_rows), 1))
@@ -748,14 +878,20 @@ def position_plan(
         rows[:, kin.followers] = rows[:, kin.drivers]
         return rows
 
-    # 过程 1：移动到基元上方停稳（手保持张开）
+    # 过程 1：先转基座 joint1 对准目标肩侧，再伸向斜上方悬停位，避免张开的手指横扫过假人头部/人脸
+    approach = [arm_start, q_hover]
+    if abs(float(q_hover[0] - arm_start[0])) > 0.1:
+        waypoint = arm_start.copy()
+        waypoint[0] = q_hover[0]
+        approach.insert(1, waypoint)
     _, qp1, _ = hw.retime(
-        np.array([0.0, 1.0]),
-        pack([arm_start, q_hover], [hand_start, hand_start]),
+        np.linspace(0.0, 1.0, len(approach)),
+        pack(approach, [hand_start] * len(approach)),
         arm,
         hand,
         prep_slowdown,
         settle=hover_hold_s,
+        fixed_hold=True,
         preparation=True,
     )
     # 过程 2：从上方垂直下降到基元初始位置（手保持张开）
@@ -811,7 +947,11 @@ def position_plan(
     folder = Path(folder) / datetime.now().strftime("position_%Y%m%d_%H%M%S_%f")
     folder.mkdir(parents=True)
     path = folder / "plan.npz"
-    extra = {}
+    extra = {
+        "palmar": palmar,
+        "hover_back_m": float(hover_back_m),
+        "hover_offset_base_m": np.array([0.0, 0.0, float(hover_height_m)], float) + hover_back_vec,
+    }
     if shoulders_base_m is not None:
         extra["shoulders_base_m"] = np.asarray(shoulders_base_m, float)
     if T_base_shoulder is not None:
@@ -826,6 +966,7 @@ def position_plan(
         q_hover=q_hover,
         hover_height_m=float(hover_height_m),
         hover_hold_s=float(hover_hold_s),
+        live_start=bool(read_live),
         primitive_start=q[0],
         stage_frames=np.array([0, n1, n1 + n2, n1 + n2 + n3, len(qp) - 1]),
         tip_preview=preview,

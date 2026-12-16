@@ -1,6 +1,8 @@
 """MuJoCo-only shoulder fixture, coupled IK and sampled tactile feedback."""
 
 from dataclasses import dataclass
+import importlib
+import inspect
 import xml.etree.ElementTree as ET
 
 import mujoco as mj
@@ -12,7 +14,12 @@ from modules.sim_teleop.scene import build_scene, ARM_SEED, FINGERS, HAND_NAMES,
 from modules.offline_grasp.tactile_surface import palmar_pad_points
 from scripts.rm65_gaia_skeleton_solver import ArmHandKinematics
 from .skill import TIPS
-from .bust import add_visual
+from . import bust
+
+# Older open notebooks reload physics without reloading its visual dependency.
+# Refresh only the legacy interface, and keep subsequent calls late-bound.
+if "contact_vertices" not in inspect.signature(bust.add_visual).parameters:
+    importlib.reload(bust)
 
 RADIUS = 0.010
 
@@ -51,7 +58,7 @@ class Shoulder:
         )
 
 
-def scene(surface):
+def scene(surface, *, fixture_pose=None, contact_vertices=None, palmar=False):
     base = build_scene()
     root = ET.fromstring(base.xml)
     world = root.find("worldbody")
@@ -62,15 +69,18 @@ def scene(surface):
     # An array is represented by a compliant fingertip cap. Keep the remaining
     # links collidable so unintended contact can be counted separately.
     pads = palmar_pad_points(base.model)
-    pads[:, 0] += [0.013, 0.002, 0.002, 0.002, 0.002]
+    if palmar:
+        from .palmar import RADII
+    else:
+        pads[:, 0] += [0.013, 0.002, 0.002, 0.002, 0.002]
     for i, f in enumerate(FINGERS):
         body = world.find(f".//body[@name='right_{f}_link_4']")
         ET.SubElement(
             body,
             "geom",
             name=f"cap_{i}",
-            type="sphere",
-            size=str(RADIUS),
+            type="ellipsoid" if palmar else "sphere",
+            size=numbers(RADII[i]) if palmar else str(RADIUS),
             pos=numbers(pads[i]),
             rgba=".1 .7 .68 1",
             mass=".001",
@@ -106,7 +116,25 @@ def scene(surface):
     part("nose", [-0.218, 0.15, 0.19], [0.019, 0.022, 0.024])
     for x in (-0.304, -0.132):
         part("ear" + str(x), [x, 0.048, 0.196], [0.012, 0.019, 0.032])
-    add_visual(root, surface)
+    if contact_vertices is not None:
+        # A finite convex shoulder/back patch. Keep the other body collision proxies.
+        ET.SubElement(asset, "mesh", name="two_faces", vertex=numbers(contact_vertices.ravel()))
+        geom = world.find("geom[@name='shoulder']")
+        del geom.attrib["size"]
+        geom.attrib.update(type="mesh", mesh="two_faces", pos="0 0 0")
+    bust.add_visual(root, surface, contact_vertices=contact_vertices)
+    if fixture_pose is not None:
+        from scipy.spatial.transform import Rotation
+        from modules.algorithm.geometry import check_SE3
+
+        tf = check_SE3(fixture_pose)
+        quat = Rotation.from_matrix(tf[:3, :3]).as_quat()[[3, 0, 1, 2]]
+        fixture = ET.SubElement(world, "body", name="mannequin",
+                                pos=numbers(tf[:3, 3]), quat=numbers(quat))
+        for geom in world.findall("geom"):
+            if geom.get("name") != "floor":
+                world.remove(geom)
+                fixture.append(geom)
     xml = ET.tostring(root, encoding="unicode")
     model = mj.MjModel.from_xml_string(xml)
     kin = ArmHandKinematics(

@@ -94,6 +94,9 @@ class MassageBenchTest(unittest.TestCase):
             tf_prim0 = robot.forward(prim0[:6])
             np.testing.assert_allclose(tf_hover[:2, 3], tf_prim0[:2, 3], atol=1e-4)
             self.assertAlmostEqual(tf_hover[2, 3] - tf_prim0[2, 3], 0.08, places=4)
+            # PCHIP endpoint padding must not extend the requested 0.8 s dwell.
+            start = np.flatnonzero(np.all(qpos[:sf[1]+1, idx[:6]] == qpos[sf[1], idx[:6]], axis=1))[0]
+            self.assertAlmostEqual((sf[1] - start) * bench.hw.ARM_PERIOD, 0.8)
             # Stage 2 descends straight vertically in Base XY to prim0
             for frame in range(sf[1], sf[2] + 1, 10):
                 tf = robot.forward(qpos[frame, idx[:6]])

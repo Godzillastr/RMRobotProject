@@ -6,7 +6,7 @@ from threading import Lock
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from .geometry import _finite_array, check_SE3, rotvec_to_SO3
+from .geometry import _finite_array, check_SE3, check_SO3, rotvec_to_SO3
 
 
 class AdmittanceError(RuntimeError):
@@ -33,7 +33,8 @@ def _optional_vector(value, name):
 class AdmittanceModel:
     """采用固定对角 M/D/K 与固定周期的笛卡尔导纳。"""
 
-    def __init__(self, initial_pose, mass, damping, stiffness, dt, *, velocity_limits=None):
+    def __init__(self, initial_pose, mass, damping, stiffness, dt, *,
+                 velocity_limits=None, task_rotation=None):
         self._mass = _finite_array(mass, (6,), "mass").copy()
         self._damping = _finite_array(damping, (6,), "damping").copy()
         self._stiffness = _finite_array(stiffness, (6,), "stiffness").copy()
@@ -46,8 +47,30 @@ class AdmittanceModel:
         self._limits = _finite_array(limits, (6,), "velocity_limits").copy()
         if np.any(self._limits <= 0):
             raise ValueError("velocity_limits 必须严格为正")
+        self._task_rotation = None if task_rotation is None else check_SO3(task_rotation).copy()
         self._lock = Lock()
         self.reset(initial_pose)
+
+    def set_parameters(self, *, mass=None, damping=None, stiffness=None, task_rotation=None):
+        """线程安全地更新对角 M/D/K 参数或任务坐标系旋转 R_base_task。"""
+        with self._lock:
+            if mass is not None:
+                m = _finite_array(mass, (6,), "mass").copy()
+                if np.any(m <= 0):
+                    raise ValueError("mass 必须严格为正")
+                self._mass = m
+            if damping is not None:
+                d = _finite_array(damping, (6,), "damping").copy()
+                if np.any(d < 0):
+                    raise ValueError("damping 必须非负")
+                self._damping = d
+            if stiffness is not None:
+                k = _finite_array(stiffness, (6,), "stiffness").copy()
+                if np.any(k < 0):
+                    raise ValueError("stiffness 必须非负")
+                self._stiffness = k
+            if task_rotation is not None:
+                self._task_rotation = check_SO3(task_rotation).copy()
 
     def _check_velocity(self, velocity):
         if np.any(np.abs(velocity) > self._limits):
@@ -92,10 +115,21 @@ class AdmittanceModel:
                 error = np.empty(6)
                 error[:3] = target[:3, 3] - current[:3, 3]
                 error[3:] = Rotation.from_matrix(target[:3, :3] @ current[:3, :3].T).as_rotvec()
-                acceleration = acceleration_target + (
-                    force - desired + feedforward + self._damping * (velocity_target - self._velocity)
-                    + self._stiffness * error
-                ) / self._mass
+                net_wrench = force - desired + feedforward
+                vel_error = velocity_target - self._velocity
+                if self._task_rotation is None:
+                    delta_acc = (
+                        net_wrench + self._damping * vel_error + self._stiffness * error
+                    ) / self._mass
+                else:
+                    rot = self._task_rotation
+                    rt = rot.T
+                    net_s = np.r_[rt @ net_wrench[:3], rt @ net_wrench[3:]]
+                    vel_s = np.r_[rt @ vel_error[:3], rt @ vel_error[3:]]
+                    err_s = np.r_[rt @ error[:3], rt @ error[3:]]
+                    acc_s = (net_s + self._damping * vel_s + self._stiffness * err_s) / self._mass
+                    delta_acc = np.r_[rot @ acc_s[:3], rot @ acc_s[3:]]
+                acceleration = acceleration_target + delta_acc
                 # 当前工作流 K=0、期望速度/力为0：a=(F-D*v)/M，再积分得到六维速度。
                 velocity = self._velocity + acceleration * self._dt
                 self._check_velocity(velocity)
