@@ -35,6 +35,7 @@ Log/
 logs/
 *.log
 /workflow/output/
+/workflow/data/
 tmp/
 temp/
 *.tmp
