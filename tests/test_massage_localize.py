@@ -58,7 +58,7 @@ class ShoulderRelocationTest(unittest.TestCase):
             relocate(plan, loc)
 
     def test_recorded_observation(self):
-        root = Path(__file__).resolve().parents[1] / "workflow/output/massage_1214"
+        root = Path(__file__).resolve().parents[1] / "workflow/output/rm65_gaia/massage/20261214"
         snapshot = root / "localization/observation_01.npz"
         motion = root / "motion/gaia_motion.npz"
         if not (snapshot.exists() and motion.exists()):
@@ -71,7 +71,7 @@ class ShoulderRelocationTest(unittest.TestCase):
             self.assertLess(result["fk_error_deg"].max(), 0.001)
 
     def test_save_target_json_and_reuse(self):
-        root = Path(__file__).resolve().parents[1] / "workflow/output/massage_1214"
+        root = Path(__file__).resolve().parents[1] / "workflow/output/rm65_gaia/massage/20261214"
         located = root / "localization/located_20261214_191028_045819/located_motion.npz"
         motion = root / "motion/gaia_motion.npz"
         cal = root / "extrinsics.json"

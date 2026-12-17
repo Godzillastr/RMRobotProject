@@ -11,7 +11,7 @@ from unittest.mock import patch
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-NOTEBOOK = ROOT / 'workflow/base_heading_calibration.ipynb'
+NOTEBOOK = ROOT / 'workflow/calibration/base_heading_calibration.ipynb'
 
 
 class HeadingNotebookTests(unittest.TestCase):

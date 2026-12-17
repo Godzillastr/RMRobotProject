@@ -14,8 +14,8 @@ import numpy as np
 import replay_rm65_gaia_hardware as workflow
 
 
-PLAN_FILE = (Path(__file__).resolve().parents[1] / 'workflow/output/'
-             'rm65_gaia_hardware_replay/rm65_gaia_20261202_skeleton_continuous.npz')
+PLAN_FILE = (Path(__file__).resolve().parents[1] / 'workflow/output/rm65_gaia/hardware_replay/runs/'
+             'rm65_gaia_20261202_skeleton_continuous.npz')
 
 
 def main(argv=None):

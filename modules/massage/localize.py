@@ -484,7 +484,7 @@ def _demo_rigid1_pose(mocap_path, seqs, rigid_name="Rigid1"):
 def _default_rigid1_bridge_path(calibration_path=None):
     if calibration_path is not None:
         return Path(calibration_path).parent / "localization" / "rigid1_bridge.json"
-    return Path(__file__).resolve().parents[2] / "workflow/output/massage_1214/localization/rigid1_bridge.json"
+    return Path(__file__).resolve().parents[2] / "workflow/output/rm65_gaia/massage/20261214/localization/rigid1_bridge.json"
 
 
 def _load_rigid1_bridge(calibration_path=None, bridge_path=None):
@@ -1318,6 +1318,7 @@ if __name__ == "__main__":
     parser.add_argument("--target-json", type=Path, default=None)
     parser.add_argument("--use-demo-shoulder", action="store_true")
     parser.add_argument("--read-live-rigid1", action="store_true")
+    parser.add_argument("--no-rigid1", action="store_true", help="隐藏 Rigid1，仅对比肩部骨骼定位与 GaiaHand 重定向")
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--slowdown", type=float, default=2.0)
     parser.add_argument("--paused", action="store_true")
@@ -1329,25 +1330,40 @@ if __name__ == "__main__":
         located_path=args.located,
         target_json=args.target_json,
         use_demo_shoulder=args.use_demo_shoulder,
-        read_live_rigid1=args.read_live_rigid1,
+        read_live_rigid1=(False if args.no_rigid1 else args.read_live_rigid1),
         plot=False,
     )
     h_rigid = res["hand_rigid_base_m"] * 1000.0
     h_sh = res["hand_shoulder_base_m"] * 1000.0
     h_gaia = res["gaia_shoulder_base_m"] * 1000.0 if res.get("gaia_shoulder_base_m") is not None else None
-    n = len(h_rigid)
+    n = len(h_sh)
     idx = np.arange(n * args.repeats + 1)
     t = idx * res["period"] * args.slowdown / n
-    show_hands(
-        t,
-        h_rigid[idx % n],
-        h_sh[idx % n],
-        fps=1.0 / (t[1] - t[0]),
-        paused=args.paused,
-        human_label=res["rigid_label"],
-        robot_label=res["sh_label"],
-        extra_hand_pts=h_gaia[idx % n] if h_gaia is not None else None,
-        extra_hand_label=res.get("gaia_label"),
-        title_prefix="Base 系 · Rigid1 vs 肩部骨骼 vs GaiaHand",
-        shoulder_line_mm=res["shoulders_base_m"] * 1000.0,
-    )
+    if args.no_rigid1:
+        second = h_gaia if h_gaia is not None else h_sh
+        second_label = res.get("gaia_label") or res["sh_label"]
+        show_hands(
+            t,
+            h_sh[idx % n],
+            second[idx % n],
+            fps=1.0 / (t[1] - t[0]),
+            paused=args.paused,
+            human_label=res["sh_label"],
+            robot_label=second_label,
+            title_prefix="Base 系 · 肩部骨骼定位 vs GaiaHand 重定向",
+            shoulder_line_mm=res["shoulders_base_m"] * 1000.0,
+        )
+    else:
+        show_hands(
+            t,
+            h_rigid[idx % n],
+            h_sh[idx % n],
+            fps=1.0 / (t[1] - t[0]),
+            paused=args.paused,
+            human_label=res["rigid_label"],
+            robot_label=res["sh_label"],
+            extra_hand_pts=h_gaia[idx % n] if h_gaia is not None else None,
+            extra_hand_label=res.get("gaia_label"),
+            title_prefix="Base 系 · Rigid1 vs 肩部骨骼 vs GaiaHand",
+            shoulder_line_mm=res["shoulders_base_m"] * 1000.0,
+        )

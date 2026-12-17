@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_MODEL = ROOT / "workflow/output/shoulder_eval/rgbd/rtmpose-m.onnx"
+DEFAULT_MODEL = ROOT / "workflow/output/rm65_gaia/massage/shoulder_eval/rgbd/rtmpose-m.onnx"
 
 # COCO-17 常用上半身连线（5=左肩, 6=右肩）
 UPPER_EDGES = (

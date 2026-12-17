@@ -8,11 +8,11 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 D = Path.home() / "文档/Hand_Motion/Hand_data/output/combined/20261212_224147_511814516"
-out = ROOT / "workflow/output/shoulder_eval"
+out = ROOT / "workflow/output/rm65_gaia/massage/shoulder_eval"
 out.mkdir(exist_ok=True)
 cal = (
     ROOT
-    / "workflow/output/rgbd_tsdf_scan/camera_only_20261210T203457_053055/session.json"
+    / "workflow/output/scan/rgbd_tsdf/camera_only_20261210T203457_053055/session.json"
 )
 c = json.loads(cal.read_text())
 
@@ -31,7 +31,7 @@ T = np.array(c["T_color_depth"])
 with (D / "rgbd_sync.csv").open() as f:
     rows = list(csv.DictReader(f))
 a = np.loadtxt(
-    ROOT / "workflow/output/massage_bust/shoulders_rgb.csv", delimiter=",", skiprows=1
+    ROOT / "workflow/output/rm65_gaia/massage/bust/shoulders_rgb.csv", delimiter=",", skiprows=1
 )
 # Median MediaPipe 0.10.13 predictions for RGB indices 120:210 (independent warmup).
 seed = np.array([[214.97089, 228.67558], [160.13519, 272.70581]])

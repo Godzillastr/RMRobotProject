@@ -211,7 +211,7 @@ def run_simulation(args):
                          max_nfev=args.max_nfev, fixed_arm=args.fixed_arm,
                          alignment=args.alignment, mocap_up=args.mocap_up,
                          base_origin_mocap=args.base_origin_mocap)
-    output = args.output or ROOT / 'workflow/output/gaia_sim_teleop' / datetime.now().strftime('%Y%m%d_%H%M%S_%f')
+    output = args.output or ROOT / 'workflow/output/rm65_gaia/sim_teleop' / datetime.now().strftime('%Y%m%d_%H%M%S_%f')
     log = SessionLog(output, args, scene)
     print(f'仿真记录：{log.path}\n空格接管/暂停，R 重置，V 全景/手部切换；橙色为动捕参考，蓝色为物理方块。\n'
           f'基座仿真坐标=(0,0,0)，动捕原点偏移(m)={args.base_origin_mocap}，动捕 {args.mocap_up.upper()} 向上，对齐={args.alignment}。', flush=True)

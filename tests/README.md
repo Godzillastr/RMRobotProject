@@ -31,6 +31,7 @@ python -B -m unittest discover -s tests -p 'test_*.py' -v
 | test_realman_realtime | 真实 SDK UDP 数据结构、无周期内 TCP 查询、使能/故障/TCP一致性/反馈年龄、高跟随10ms间隔及原UDP配置恢复 |
 | test_kunwei | 手册帧、kgf→N、碎片/噪声/超时、软件去偏及后台采集故障 |
 | test_camera_parameters | 从法奥项目复用的 10 项相机缓存与参数离线测试 |
+| test_capture_workflow | 采集模式隔离、实时触觉状态与完整录制、RGBD/视频触觉同步及机械臂关节角只读采样 |
 | test_environment | 运行环境与 RealMan/Orbbec/Gaia 可从独立进程无硬件导入 |
 | test_gaia | 两个独立回零、厂家原始帧、连接/使能/状态/限位及真实 SDK 无硬件加载、后台发送失败 |
 | test_gaia_trajectory | NPZ/JSON 校验、关节重排、整段限位预检、时轴、无效帧、逾期帧和取消 |

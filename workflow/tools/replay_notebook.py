@@ -15,11 +15,11 @@ import numpy as np
 from modules.algorithm.kinematics import RM65Kinematics
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'scripts/replay_rm65_gaia_hardware.py'
 PYTHON = Path.home() / '文档/Hand_Motion/.venvs/mimic/bin/python'
 SERIAL = Path.home() / '.local/lib/python3.10/site-packages/serial'
-LOGS = ROOT / 'workflow/output/rm65_gaia_hardware_replay/logs'
+LOGS = ROOT / 'workflow/output/rm65_gaia/hardware_replay/logs'
 
 
 def run_replay(command, *options):

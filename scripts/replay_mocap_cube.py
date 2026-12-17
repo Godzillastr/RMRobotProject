@@ -19,7 +19,7 @@ from modules.mocap_cube import CubeTrajectory, load_recording, reconstruct, samp
 
 SESSION = '20261205_221830_136578913'
 DEFAULT_SESSION = Path.home() / f'文档/Hand_Motion/Hand_data/output/combined/{SESSION}'
-DEFAULT_OUTPUT = ROOT / 'workflow/output/cube_reconstruction' / SESSION
+DEFAULT_OUTPUT = ROOT / 'workflow/output/rm65_gaia/cube_reconstruction' / SESSION
 ARRAY_FIELDS = ('time_s', 'frame_numbers', 'cube_position_m', 'cube_rotation', 'markers_m')
 
 

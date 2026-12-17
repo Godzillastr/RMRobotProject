@@ -9,7 +9,7 @@ import numpy as np
 from modules.algorithm.geometry import _finite_array, check_SE3
 from modules.algorithm.kinematics import RM65Kinematics
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CONFIG = ROOT / 'workflow/configs/human_robot_interaction.json'
 
 

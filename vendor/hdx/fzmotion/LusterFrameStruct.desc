@@ -1,0 +1,178 @@
+
+Ä&
+LusterFrameStruct.protoLusterFrameData"V
+Marker
+Id (RId
+Name (	RName
+X (RX
+Y (RY
+Z (RZ"m
+Speed
+fSpeed (RfSpeed
+XfSpeed (RXfSpeed
+YfSpeed (RYfSpeed
+ZfSpeed (RZfSpeed"Ð
+AcceleratedSpeed,
+fAcceleratedSpeed (RfAcceleratedSpeed.
+XfAcceleratedSpeed (RXfAcceleratedSpeed.
+YfAcceleratedSpeed (RYfAcceleratedSpeed.
+ZfAcceleratedSpeed (RZfAcceleratedSpeed"6
+
+EulerAngle
+X (RX
+Y (RY
+Z (RZ"q
+	PALSTANCE 
+fXPalstance (RfXPalstance 
+fYPalstance (RfYPalstance 
+fZPalstance (RfZPalstance"†
+ACCPALSTANCE&
+AccfXPalstance (RAccfXPalstance&
+AccfYPalstance (RAccfYPalstance&
+AccfZPalstance (RAccfZPalstance"’
+	RigidBody
+Id (RId
+Name (	RName
+X (RX
+Y (RY
+Z (RZ
+qx (Rqx
+qy (Rqy
+qz (Rqz
+qw	 (Rqw
+IsTrack
+ (RIsTrack"
+QualityGrade (RQualityGrade.
+speeds (2.LusterFrameData.SpeedRspeedsO
+acceleratedSpeeds (2!.LusterFrameData.AcceleratedSpeedRacceleratedSpeeds;
+
+eulerAngle (2.LusterFrameData.EulerAngleR
+eulerAngle8
+	palstance (2.LusterFrameData.PALSTANCER	palstanceA
+accpalstance (2.LusterFrameData.ACCPALSTANCERaccpalstance" 
+SkeletonBone
+Id (RId
+Name (	RName
+X (RX
+Y (RY
+Z (RZ
+qx (Rqx
+qy (Rqy
+qz (Rqz
+qw	 (Rqw
+
+Confidence
+ (R
+Confidence
+AngleX (RAngleX
+AngleY (RAngleY
+AngleZ (RAngleZ
+ParentId (RParentId"÷
+Skeleton
+Id (RId
+Name (	RNameC
+skeletonBones (2.LusterFrameData.SkeletonBoneRskeletonBones
+IsTrack (RIsTrack
+	RobotName (	R	RobotNameI
+
+MotorAngle (2).LusterFrameData.Skeleton.MotorAngleEntryR
+MotorAngle"
+handTypeName (	RhandTypeNameX
+handMortorAngle (2..LusterFrameData.Skeleton.HandMortorAngleEntryRhandMortorAngle=
+MotorAngleEntry
+key (	Rkey
+value (Rvalue:8B
+HandMortorAngleEntry
+key (	Rkey
+value (Rvalue:8"R
+	MarkerSet
+Name (	RName1
+markers (2.LusterFrameData.MarkerRmarkers"Œ
+
+ForcePlate
+Fx (RFx
+Fy (RFy
+Fz (RFz
+Mx (RMx
+My (RMy
+Mz (RMz
+Lx (RLx
+Lz (RLz"’
+TimeCode
+mHours (RmHours
+mMinutes (RmMinutes
+mSeconds (RmSeconds
+mFrames (RmFrames
+	mSubFrame (R	mSubFrame" 
+ElectromyographyDataL
+EmgData (22.LusterFrameData.ElectromyographyData.EmgDataEntryREmgData:
+EmgDataEntry
+key (	Rkey
+value (Rvalue:8"™
+CustomSkeleton
+Id (RId
+Name (	RNameO
+customSkeletonBones (2.LusterFrameData.SkeletonBoneRcustomSkeletonBones
+Type (RType"Ë
+NewForcePlateZ
+ForcePlateData (22.LusterFrameData.NewForcePlate.ForcePlateDataEntryRForcePlateData^
+ForcePlateDataEntry
+key (Rkey1
+value (2.LusterFrameData.ForcePlateRvalue:8"(
+
+ObjectInfo
+X (RX
+Y (RY"J
+CameraObjectsInfo5
+objects (2.LusterFrameData.ObjectInfoRobjects"â
+CameraObjects2De
+CameraObjectsData (27.LusterFrameData.CameraObjects2D.CameraObjectsDataEntryRCameraObjectsDatah
+CameraObjectsDataEntry
+key (	Rkey8
+value (2".LusterFrameData.CameraObjectsInfoRvalue:8"ì
+	RobotData
+Id (RId
+Type (RType
+Name (	RName;
+Parts (2%.LusterFrameData.RobotData.PartsEntryRParts
+Track (RTrackT
+
+PartsEntry
+key (	Rkey0
+value (2.LusterFrameData.RigidBodyRvalue:8"ª
+DeviceChannelDataU
+ChannelData (23.LusterFrameData.DeviceChannelData.ChannelDataEntryRChannelData>
+ChannelDataEntry
+key (	Rkey
+value (Rvalue:8"¾
+DataAcqDeviceData$
+DeviceFrameID (RDeviceFrameID(
+CaptureTimeCode (RCaptureTimeCode"
+MocapFrameID (RMocapFrameIDR
+
+DeviceData (22.LusterFrameData.DataAcqDeviceData.DeviceDataEntryR
+DeviceDataa
+DeviceDataEntry
+key (	Rkey8
+value (2".LusterFrameData.DeviceChannelDataRvalue:8"Ò
+Frame
+FrameId (RFrameId
+	TimeStamp (R	TimeStamp1
+markers (2.LusterFrameData.MarkerRmarkers:
+
+rigidBodys (2.LusterFrameData.RigidBodyR
+rigidBodys7
+	skeletons (2.LusterFrameData.SkeletonR	skeletons(
+uCameraSyncTime (RuCameraSyncTime&
+uBroadcastTime (RuBroadcastTime8
+	markerSet (2.LusterFrameData.MarkerSetR	markerSet5
+timeCode	 (2.LusterFrameData.TimeCodeRtimeCodeY
+electromyographyData
+ (2%.LusterFrameData.ElectromyographyDataRelectromyographyDataG
+customSkeleton (2.LusterFrameData.CustomSkeletonRcustomSkeleton>
+
+ForcePlate (2.LusterFrameData.NewForcePlateR
+ForcePlateD
+CameraObject (2 .LusterFrameData.CameraObjects2DRCameraObject2
+robots (2.LusterFrameData.RobotDataRrobotsH
+acqDeviceData (2".LusterFrameData.DataAcqDeviceDataRacqDeviceDatabproto3

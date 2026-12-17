@@ -351,7 +351,7 @@ class MassageBenchTest(unittest.TestCase):
     def test_real_dec14_located_four_stage_plan(self):
         located = (
             ROOT
-            / "workflow/output/massage_1214/localization/located_20261214_175209_080489/located_motion.npz"
+            / "workflow/output/rm65_gaia/massage/20261214/localization/located_20261214_175209_080489/located_motion.npz"
         )
         if not located.is_file():
             self.skipTest("requires Dec 14 located_motion.npz")

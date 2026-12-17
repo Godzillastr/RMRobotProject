@@ -1,0 +1,7 @@
+{
+  "archive": "SDK/LuMoSDK__V200R001C00B014.zip",
+  "archive_sha256": "7eb85d9a63763a744575e3b86ad1ac19c81055027d16c16d166cc7eab24c48d1",
+  "member": "LuMoSDK__V200R001C00B014/sample/Python/LuMoSDKPy/LusterFrameStruct.proto",
+  "proto_sha256": "1716749438390213d2283a010386a313277d243709c717fff9eb43a7c7e2cd1f",
+  "descriptor_command": "protoc --proto_path=sdk/fzmotion --descriptor_set_out=sdk/fzmotion/LusterFrameStruct.desc sdk/fzmotion/LusterFrameStruct.proto"
+}

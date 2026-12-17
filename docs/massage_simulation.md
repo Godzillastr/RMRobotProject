@@ -4,18 +4,18 @@
 
 ## 复现与查看
 
-在项目根目录运行，或打开 [分析 Notebook](../workflow/rm65_gaia_massage_sim.ipynb)。使用本机 GaiaHand 环境，复用项目已有 URDF、方块场景构建器依赖的 STL、Hand_data 的骨骼适配器和 ffmpeg。构建时移除方块、桌面及示教参考物。
+在项目根目录运行，或打开 [分析 Notebook](../workflow/rm65_gaia/massage/rm65_gaia_massage_sim.ipynb)。使用本机 GaiaHand 环境，复用项目已有 URDF、方块场景构建器依赖的 STL、Hand_data 的骨骼适配器和 ffmpeg。构建时移除方块、桌面及示教参考物。
 
 ```bash
 ~/anaconda3/envs/GaiaHand/bin/python scripts/simulate_rm65_gaia_massage.py
 ~/anaconda3/envs/GaiaHand/bin/python -m unittest discover -s tests -p test_massage_sim.py
 ```
 
-默认写入 workflow/output/massage_bust，同名结果会覆盖。自定义实验建议用新目录。以下命令在仿真局部坐标中改变目标位置，跳过渲染。
+默认写入 workflow/output/rm65_gaia/massage/bust，同名结果会覆盖。自定义实验建议用新目录。以下命令在仿真局部坐标中改变目标位置，跳过渲染。
 
 ```bash
 ~/anaconda3/envs/GaiaHand/bin/python scripts/simulate_rm65_gaia_massage.py \
-  --uv 0.02 -0.02 --cycles 5 --skip-video --output workflow/output/massage_shift
+  --uv 0.02 -0.02 --cycles 5 --skip-video --output workflow/output/rm65_gaia/massage/shift
 ```
 
 ## 功能架构
@@ -85,6 +85,6 @@ flowchart TD
 
 ## 连续头肩网格
 
-新版使用 [MakeHuman hm08](../modules/massage/assets/README.md) 的头肩裁剪网格。运行时依赖 Open3D。[bust.py](../modules/massage/bust.py) 先将模型变换到肩部坐标系，然后向下发射射线查询肩部高度。接触区向解析面贴合，外围沿网格邻接关系平滑过渡。头部不参与贴合。模型仅负责显示，MuJoCo 仍使用隐藏的椭球计算接触。仿真视频使用斜侧视角。旧版结果保留在 workflow/output/massage_demo。
+新版使用 [MakeHuman hm08](../modules/massage/assets/README.md) 的头肩裁剪网格。运行时依赖 Open3D。[bust.py](../modules/massage/bust.py) 先将模型变换到肩部坐标系，然后向下发射射线查询肩部高度。接触区向解析面贴合，外围沿网格邻接关系平滑过渡。头部不参与贴合。模型仅负责显示，MuJoCo 仍使用隐藏的椭球计算接触。仿真视频使用斜侧视角。旧版结果保留在 workflow/output/rm65_gaia/massage/demo。
 
 测试接触区域时应比较每帧计划球心减去半径乘外法向所得到的目标点与渲染网格的最近距离。该指标度量外观与碰撞代理的局部对齐程度，不能解释为真人扫描精度。自定义位置超出默认拟合区域后需重新检查。

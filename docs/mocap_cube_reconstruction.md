@@ -8,7 +8,7 @@
 
 ```bash
 /home/dx/文档/Hand_Motion/.venvs/mimic/bin/python scripts/replay_mocap_cube.py \
-  --replay workflow/output/cube_reconstruction/20261205_221830_136578913
+  --replay workflow/output/rm65_gaia/cube_reconstruction/20261205_221830_136578913
 ```
 
 空格暂停或继续，R 从头播放，+/- 调整为 0.125～8 倍速；鼠标操作沿用 MuJoCo viewer。窗口循环播放并跟随方块，关闭窗口退出。白色为方块，灰色为模型标记球，青色十字为逐帧实测球心。初始位置下方的支撑板只是空间参考，并非从动捕测得的桌面；本入口没有物体接触求解。
@@ -24,7 +24,7 @@
 ```bash
 /home/dx/文档/Hand_Motion/.venvs/mimic/bin/python scripts/replay_mocap_cube.py \
   --session /home/dx/文档/Hand_Motion/Hand_data/output/combined/20261205_221830_136578913 \
-  --output workflow/output/cube_reconstruction/cube_50mm_new \
+  --output workflow/output/rm65_gaia/cube_reconstruction/cube_50mm_new \
   --side-mm 50 --ball-diameter-mm 5 --adhesive-height-mm 0 --unit mm \
   --preview
 ```

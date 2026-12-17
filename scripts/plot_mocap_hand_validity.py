@@ -273,7 +273,7 @@ def main():
         end = args.end if args.end is not None else max(float(elapsed[-1]),
             float(tactile['times'][-1]) if tactile is not None else 0.)
         suffix = f'_{start:.2f}-{end:.2f}s' if selected else ''
-        output = args.output or ROOT / 'workflow/output' / f'mocap_validity_{session.name}{suffix}.png'
+        output = args.output or ROOT / 'workflow/output/archive/mocap_validation' / f'mocap_validity_{session.name}{suffix}.png'
         print(f'{session.name}  {name}  {len(elapsed)} 帧，原录制时间 {elapsed[0]:.3f}–{elapsed[-1]:.3f} 秒')
         print(f'位置单位：{unit}' + ('（录制单位未知，采用默认值）'
                                       if not args.unit and declared_unit not in UNITS else ''))

@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 from modules.massage import primitive
 
-DATA = primitive.ROOT / "workflow/output/massage_1214"
+DATA = primitive.ROOT / "workflow/output/rm65_gaia/massage/20261214"
 LOC = DATA / "localization/located_20261216_141433_807405/located_motion.npz"
 MOTION = DATA / "motion/motion_primitive.npz"
 
@@ -202,7 +202,7 @@ class PalmarTests(unittest.TestCase):
         from pathlib import Path
         import json
 
-        nb = json.loads((primitive.ROOT / "workflow/rm65_gaia_massage_compliant.ipynb").read_text())
+        nb = json.loads((primitive.ROOT / "workflow/rm65_gaia/massage/rm65_gaia_massage_compliant.ipynb").read_text())
         cells = {c["id"]: "".join(c["source"]) for c in nb["cells"]}
         self.assertIn("REPLAY_MODE = ", cells["comp-02"])
         self.assertIn("from scripts import compliant_massage as cm", cells["comp-02"])

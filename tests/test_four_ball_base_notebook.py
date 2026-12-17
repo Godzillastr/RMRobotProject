@@ -12,7 +12,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 ROOT = Path(__file__).resolve().parents[1]
-NOTEBOOK = ROOT / 'workflow/four_ball_base_calibration.ipynb'
+NOTEBOOK = ROOT / 'workflow/calibration/four_ball_base_calibration.ipynb'
 
 
 def fixture():

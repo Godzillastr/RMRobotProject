@@ -13,7 +13,7 @@ from .skill import SESSION, cycles, template
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = SESSION.parent / "20261214_142414_906882862"
-TRACKS = ROOT / "workflow/output/massage_1214/rgbd_icp/tracks.npz"
+TRACKS = ROOT / "workflow/output/rm65_gaia/massage/20261214/rgbd_icp/tracks.npz"
 
 
 def top_two(delta):

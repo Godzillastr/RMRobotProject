@@ -11,7 +11,7 @@
   scripts/calculate_base_mount.py --live \
   --mocap-host 169.254.51.77 \
   --base-y-mm -10 \
-  --output workflow/output/base_mount.json
+  --output workflow/output/calibration/base_mount.json
 ```
 
 使用 `capture` 环境是因为它已经包含接收依赖；当前 `mimic` 环境没有 pyzmq。主机地址需要与实际动捕电脑一致。默认 TCP 端口为 6868，最长等待 10 秒，可用 `--sdk-port`、`--timeout` 修改。

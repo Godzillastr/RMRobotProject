@@ -15,7 +15,7 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("MKL_NUM_THREADS", "1")
 
 if __package__ in (None, ''):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -34,7 +34,7 @@ from modules.algorithm.geometry import check_SE3, euler_to_SO3
 from modules.algorithm.kinematics import RM65Kinematics
 from modules.forcesensor import KunweiForceSensor
 from modules.robot_arm import RealManRobotArm
-from workflow.interaction_config import DEFAULT_CONFIG, ROOT, InteractionConfig, load_config
+from workflow.control.admittance.interaction_config import DEFAULT_CONFIG, ROOT, InteractionConfig, load_config
 
 logger = logging.getLogger(__name__)
 
@@ -601,7 +601,7 @@ def main() -> int:
 
     output = (
         Path(output_path) if output_path is not None else
-        ROOT / 'workflow/output' / f'human_robot_interaction_{datetime.now():%Y%m%d_%H%M%S_%f}.npz'
+        ROOT / 'workflow/output/control/admittance' / f'human_robot_interaction_{datetime.now():%Y%m%d_%H%M%S_%f}.npz'
     )
     try:
         path = run_interaction(

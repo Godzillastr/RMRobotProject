@@ -31,7 +31,7 @@ def align_recorded_motion(positions, rotations, markers, initial_pose):
     return positions@rotation.T+translation, rotation@rotations, markers@rotation.T+translation
 
 
-def notebook_settings(path=ROOT/'workflow/rm65_gaia_hardware_replay.ipynb', *, root=ROOT):
+def notebook_settings(path=ROOT/'workflow/rm65_gaia/hardware_replay/rm65_gaia_hardware_replay.ipynb', *, root=ROOT):
     """Only read literal assignments and Path division; never execute Notebook cells."""
     path = Path(path).resolve()
     content = path.read_bytes()

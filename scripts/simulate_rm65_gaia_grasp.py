@@ -13,8 +13,8 @@ sys.path.insert(0,str(ROOT))
 SESSION='20261205_221830_136578913'
 HAND_DATA=Path.home()/'文档/Hand_Motion/Hand_data'
 SOURCE=HAND_DATA/'output/combined'/SESSION
-CALIBRATION=ROOT/'workflow/output/cube_reconstruction'/SESSION/'calibration.json'
-PREPARED=ROOT/'workflow/output/offline_grasp_inputs'/f'{SESSION}_0-7.3'/'recording.json'
+CALIBRATION=ROOT/'workflow/output/rm65_gaia/cube_reconstruction'/SESSION/'calibration.json'
+PREPARED=ROOT/'workflow/output/rm65_gaia/offline_grasp/inputs'/f'{SESSION}_0-7.3'/'recording.json'
 
 
 def prepare(session,output, *, start=0.,end=None,allow_partial_hand=False):
@@ -39,7 +39,7 @@ def main(argv=None):
     p.add_argument('--session',type=Path,default=SOURCE)
     p.add_argument('--recording',type=Path,help='复用已准备的 recording.json；省略时 run 会准备指定会话')
     p.add_argument('--cube-calibration',type=Path,default=CALIBRATION)
-    p.add_argument('--notebook',type=Path,default=ROOT/'workflow/rm65_gaia_hardware_replay.ipynb')
+    p.add_argument('--notebook',type=Path,default=ROOT/'workflow/rm65_gaia/hardware_replay/rm65_gaia_hardware_replay.ipynb')
     p.add_argument('--output',type=Path,help='新输出目录；render 时指定现有 simulation 目录')
     p.add_argument('--plan',type=Path,help='simulate 使用已通过几何验收的 plan.npz')
     p.add_argument('--scene-frame',choices=('mocap-world','relocated'),default='mocap-world',
@@ -94,7 +94,7 @@ def main(argv=None):
         p.error('保留动捕世界位姿时不接受 --cube-position/--scene-yaw-deg；旧布置须显式使用 --scene-frame relocated')
     if not math.isfinite(args.speed) or args.speed<=0:
         p.error('--speed 必须为有限正数')
-    output=args.output or ROOT/'workflow/output/offline_grasp'/f'{datetime.now():%Y%m%dT%H%M%S_%f}'
+    output=args.output or ROOT/'workflow/output/rm65_gaia/offline_grasp/runs'/f'{datetime.now():%Y%m%dT%H%M%S_%f}'
     if args.view and args.command not in ('simulate','run'):
         p.error('--view 仅用于 simulate/run')
     if args.view:

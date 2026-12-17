@@ -8,7 +8,7 @@ import numpy as np
 
 from modules.massage import primitive
 
-ROOT = primitive.ROOT / "workflow/output/massage_1214"
+ROOT = primitive.ROOT / "workflow/output/rm65_gaia/massage/20261214"
 LOC = ROOT / "localization/located_20261216_133318_182184/located_motion.npz"
 MOTION = ROOT / "motion/motion_primitive.npz"
 

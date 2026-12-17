@@ -1,6 +1,6 @@
 # RM65 + GaiaHand 离线抓取动力学验证
 
-入口为 [离线 Notebook](../workflow/rm65_gaia_offline_grasp.ipynb) 和 `scripts/simulate_rm65_gaia_grasp.py`。本流程只读取文件、求解和运行 MuJoCo，不连接机器人、机械手、动捕或蓝牙。硬件 Notebook 不需要运行。
+入口为 [离线 Notebook](../workflow/rm65_gaia/offline_grasp/rm65_gaia_offline_grasp.ipynb) 和 `scripts/simulate_rm65_gaia_grasp.py`。本流程只读取文件、求解和运行 MuJoCo，不连接机器人、机械手、动捕或蓝牙。硬件 Notebook 不需要运行。
 
 ## 当前默认：保留动捕世界绝对坐标
 
@@ -15,7 +15,7 @@
 
 ```bash
 /home/dx/文档/Hand_Motion/.venvs/mimic/bin/python -B -u scripts/simulate_rm65_gaia_grasp.py run \
-  --recording workflow/output/offline_grasp_inputs/20261205_221830_136578913_0-7.3/recording.json \
+  --recording workflow/output/rm65_gaia/offline_grasp/inputs/20261205_221830_136578913_0-7.3/recording.json \
   --scene-frame mocap-world --base-position -.60 -.20 -.10 \
   --mass-kg .1 --view --start-paused
 ```
@@ -50,7 +50,7 @@ Notebook 默认 `LIVE_VIEW=True`，物理开始前打开窗口，按空格启动
 
 ```bash
 /home/dx/文档/Hand_Motion/.venvs/mimic/bin/python -B -u scripts/simulate_rm65_gaia_grasp.py simulate \
-  --plan workflow/output/offline_grasp/20261205_221830_136578913_reach_baseline/planning/plan_with_wrist_diagnostics.npz \
+  --plan workflow/output/rm65_gaia/offline_grasp/runs/20261205_221830_136578913_reach_baseline/planning/plan_with_wrist_diagnostics.npz \
   --view --start-paused
 ```
 
@@ -101,7 +101,7 @@ Notebook 默认 `LIVE_VIEW=True`，物理开始前打开窗口，按空格启动
 
 结果目录：
 
-`workflow/output/offline_grasp/20261205_221830_136578913_reach_baseline/`
+`workflow/output/rm65_gaia/offline_grasp/runs/20261205_221830_136578913_reach_baseline/`
 
 - `planning/plan.npz`：通过原验收后的计划与源时间映射。
 - `planning/plan_with_wrist_diagnostics.npz`：同一轨迹补入原始手腕朝向目标，未重新执行或更改物理运动。
@@ -120,8 +120,8 @@ Notebook 默认 `LIVE_VIEW=True`，物理开始前打开窗口，按空格启动
 
 已确认设计的默认方块中心 `(0, .50, .30)` m、水平旋转 0° 在原连续 IK 下触及机械臂限位，被几何验收拒绝。原固定起点对应另一侧机械臂朝向，换到 `(-.45, 0, .30)` m、90° 的独立实验仍未通过验收。这些诊断保留在：
 
-- `workflow/output/offline_grasp/20261205_221830_136578913_baseline/planning_checked/`
-- `workflow/output/offline_grasp/20261205_221830_136578913_notebook_heading/planning/`
+- `workflow/output/rm65_gaia/offline_grasp/runs/20261205_221830_136578913_baseline/planning_checked/`
+- `workflow/output/rm65_gaia/offline_grasp/runs/20261205_221830_136578913_notebook_heading/planning/`
 
 最终通过规划的是显式虚拟布置 **方块中心 `(-.60, 0, .20)` m、场景水平旋转 90°**。这是改变可达性实验布置，不是改变算法、放松验收阈值或套用旧录制现场标定。CLI 现在默认保留绝对动捕坐标；复现历史基线需显式指定 relocated 模式及下面的布置参数。
 
@@ -131,10 +131,10 @@ Notebook 默认 `LIVE_VIEW=True`，物理开始前打开窗口，按空格启动
 
 ```bash
 /home/dx/文档/Hand_Motion/.venvs/mimic/bin/python -B -u scripts/simulate_rm65_gaia_grasp.py run \
-  --recording workflow/output/offline_grasp_inputs/20261205_221830_136578913_0-7.3/recording.json \
-  --cube-calibration workflow/output/cube_reconstruction/20261205_221830_136578913/calibration.json \
+  --recording workflow/output/rm65_gaia/offline_grasp/inputs/20261205_221830_136578913_0-7.3/recording.json \
+  --cube-calibration workflow/output/rm65_gaia/cube_reconstruction/20261205_221830_136578913/calibration.json \
   --scene-frame relocated --cube-position -.60 0 .20 --scene-yaw-deg 90 --mass-kg .1 \
-  --output workflow/output/offline_grasp/my_new_trial --fps 10
+  --output workflow/output/rm65_gaia/offline_grasp/runs/my_new_trial --fps 10
 ```
 
 省略 `--recording` 时，`run` 会对 `--session`、`--start` 和 `--end` 选定的片段自动准备输入，放入本次实验的 `inputs/`，再规划。指定已有 `--recording` 时，以该清单的录制区间为准。结果中的 `status=completed` 只表示仿真运行完成；查看 `reliable_success` 判断抓取结果。
@@ -146,22 +146,22 @@ Notebook 默认 `LIVE_VIEW=True`，物理开始前打开窗口，按空格启动
 ```bash
 # 1. 准备一个连续有效片段，保留源行号、帧号和原时间
 /home/dx/文档/Hand_Motion/.venvs/mimic/bin/python -B -u scripts/simulate_rm65_gaia_grasp.py prepare \
-  --start 0 --end 7.30 --output workflow/output/offline_grasp_inputs/my_new_input
+  --start 0 --end 7.30 --output workflow/output/rm65_gaia/offline_grasp/inputs/my_new_input
 
 # 2. 只规划；失败保留 failure.json 和已有原始误差，不运行物理仿真
 /home/dx/文档/Hand_Motion/.venvs/mimic/bin/python -B -u scripts/simulate_rm65_gaia_grasp.py plan \
-  --recording workflow/output/offline_grasp_inputs/my_new_input/recording.json \
+  --recording workflow/output/rm65_gaia/offline_grasp/inputs/my_new_input/recording.json \
   --scene-frame relocated --cube-position -.60 0 .20 --scene-yaw-deg 90 \
-  --output workflow/output/offline_grasp/my_new_plan
+  --output workflow/output/rm65_gaia/offline_grasp/runs/my_new_plan
 
 # 3. 执行通过验收的计划并导出视频
 /home/dx/文档/Hand_Motion/.venvs/mimic/bin/python -B -u scripts/simulate_rm65_gaia_grasp.py simulate \
-  --plan workflow/output/offline_grasp/my_new_plan/plan.npz \
-  --mass-kg .1 --output workflow/output/offline_grasp/my_new_sim
+  --plan workflow/output/rm65_gaia/offline_grasp/runs/my_new_plan/plan.npz \
+  --mass-kg .1 --output workflow/output/rm65_gaia/offline_grasp/runs/my_new_sim
 
 # 4. 仿真时 --skip-render 后，可单独渲染；拒绝覆盖已有 replay.mp4
 /home/dx/文档/Hand_Motion/.venvs/mimic/bin/python -B -u scripts/simulate_rm65_gaia_grasp.py render \
-  --output workflow/output/offline_grasp/my_new_sim --fps 10
+  --output workflow/output/rm65_gaia/offline_grasp/runs/my_new_sim --fps 10
 ```
 
 原始会话不修改。准备过程在 Hand_data 项目中调用现有 AKO 实现，结果写入当前项目。算法和依赖来自本机已有 `mimic` 环境，无需新装包。

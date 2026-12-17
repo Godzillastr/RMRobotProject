@@ -1,6 +1,6 @@
 # 肩部 RGB-D 对照实验
 
-在项目根目录、GaiaHand 环境执行 `python scripts/compare_rgbd_shoulders.py all`。单步可用 infer、track、render。输出目录是 `workflow/output/shoulder_eval/rgbd`。运行需原始 combined 会话、现有肩点文件 `workflow/output/massage_bust/shoulders_rgb.csv`、`workflow/output/shoulder_eval/tracks.csv`、[标定与配准模块](../scripts/evaluate_shoulder_rgbd.py)、[D+ 初始点](../scripts/preview_shoulder_d.py)、Open3D、OpenCV、Pillow、Noto Sans CJK、FFmpeg。首次环境已缓存 [RTMPose-M 官方 ONNX 压缩包](https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/rtmpose-m_simcc-body7_pt-body7_420e-256x192-e48f03d0_20230504.zip) 中的 end2end.onnx，保存在输出目录下，文件名 rtmpose-m.onnx，SHA256 为 5c0a4bf67953e6d2ac43ce15e77dc9d5d354ae18430a47d2c5963a7bc5683e3c。
+在项目根目录、GaiaHand 环境执行 `python scripts/compare_rgbd_shoulders.py all`。单步可用 infer、track、render。输出目录是 `workflow/output/rm65_gaia/massage/shoulder_eval/rgbd`。运行需原始 combined 会话、现有肩点文件 `workflow/output/rm65_gaia/massage/bust/shoulders_rgb.csv`、`workflow/output/rm65_gaia/massage/shoulder_eval/tracks.csv`、[标定与配准模块](../scripts/evaluate_shoulder_rgbd.py)、[D+ 初始点](../scripts/preview_shoulder_d.py)、Open3D、OpenCV、Pillow、Noto Sans CJK、FFmpeg。首次环境已缓存 [RTMPose-M 官方 ONNX 压缩包](https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/rtmpose-m_simcc-body7_pt-body7_420e-256x192-e48f03d0_20230504.zip) 中的 end2end.onnx，保存在输出目录下，文件名 rtmpose-m.onnx，SHA256 为 5c0a4bf67953e6d2ac43ce15e77dc9d5d354ae18430a47d2c5963a7bc5683e3c。
 
 ## 视频与数据解读
 

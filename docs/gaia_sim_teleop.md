@@ -1,6 +1,6 @@
 # RM65 + GaiaHand 实时动捕与触觉仿真
 
-入口：[仿真 notebook](../workflow/rm65_gaia_sim_teleop.ipynb)，或 `scripts/teleop_rm65_gaia_sim.py`。
+入口：[仿真 notebook](../workflow/rm65_gaia/sim_teleop/rm65_gaia_sim_teleop.ipynb)，或 `scripts/teleop_rm65_gaia_sim.py`。
 此入口只创建 MuJoCo 仿真和动捕/BLE 接收器，不导入实体机器人驱动，不发送机器人运动指令。
 
 ## 环境与输入
@@ -8,9 +8,9 @@
 - MuJoCo 使用现有 `/home/dx/文档/Hand_Motion/.venvs/mimic/bin/python`，当前为 MuJoCo 3.6.0。
 - 动捕、蓝牙在独立 `capture/bin/python` 子进程中运行，复用 `Hand_data/modules` 的解码与观测验证。
   依赖为现有环境中的 NumPy、pyzmq、protobuf、bleak；不合并两个工程的 `modules` 包。
-- STL 默认是用户提供的 `workflow/output/distribution_build/RobotProject/workflow/output/gaia_tool_urdf/方块.stl`。
+- STL 默认是用户提供的 `workflow/output/build/distribution/RobotProject/workflow/output/gaia_tool_urdf/方块.stl`。
   实测文件顶点范围 0..50，按毫米导入为 50 mm 方块，网格几何中心移动到物体 body 原点。
-- 机械手使用装配模型 `workflow/output/gaia_tool_urdf/rm65b_gaia20_fitted_preview.urdf`，不使用工装分离的爆炸模型。
+- 机械手使用装配模型 `workflow/output/assets/gaia_tool_urdf/rm65b_gaia20_fitted_preview.urdf`，不使用工装分离的爆炸模型。
 - FZMotion 需要开启散点、方块刚体和右手自定义灵巧手骨架传输。只给手套贴成一个刚体，无法恢复所有手指动作；
   需要现有的 22 节点右手骨架及其有效观测。结构节点沿用 Hand_data 验证规则，不用无效 FK 冒充有效观测。
 - 默认资产名 `RightHandSys0`、`rigid2`（方块）已由实时订阅确认；BLE 广播名按用户设备设置为 `TG181R`。
@@ -106,7 +106,7 @@ ADC 不转换成 N，也不与虚拟力直接相减。第一版不实现触觉�
 
 ## 记录与离线检查
 
-默认每次新建 `workflow/output/gaia_sim_teleop/<时间戳>/`，`--output` 可指定尚不存在的目录。
+默认每次新建 `workflow/output/rm65_gaia/sim_teleop/<时间戳>/`，`--output` 可指定尚不存在的目录。
 
 - `metadata.json`：参数、模型单位、数据模式、退出状态和物理近似说明。
 - `scene.xml`：包含绝对网格路径的 MJCF。

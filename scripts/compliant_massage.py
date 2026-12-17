@@ -35,7 +35,7 @@ import replay_rm65_gaia_hardware as hw
 
 
 DEFAULT_GRAVITY_CAL = (
-    ROOT / "workflow/output/tool_gravity/tool_gravity_calibration_20261215.json"
+    ROOT / "workflow/output/calibration/tool_gravity/tool_gravity_calibration_20261215.json"
 )
 
 
@@ -68,11 +68,26 @@ class CompliantConfig:
     desired_back_force_n: float = 0.0
     # 阶段 2/3/4 沿「悬停 → 按摩起点」斜向直线的期望反力 F_h（N，>0 在下降/合拢后/按摩均生效）
     desired_hover_force_n: float = 0.0
+    # 阶段 4 示教动态力基元（路径非空时启用，从阶段 3 恒定力平滑切入按相位变化的 Fd(φ)）
+    force_primitive_path: str | None = None
+    force_primitive_normal_range_n: tuple[float, float] = (2.0, 4.0)
+    force_primitive_back_range_n: tuple[float, float] = (2.5, 4.5)
     force_ramp_s: float = 0.5
+
+    # 四指实时触觉抓取贴合微调（需连接 TG629-L 指套，在合拢到位后及按摩期生效）
+    tactile_four_finger_adapt: bool = False
+    tactile_contact_low_adc: float = 30.0     # 低于此 ΔADC 认为悬空，缓慢向皮肤/拇指方向收拢弯曲
+    tactile_contact_high_adc: float = 350.0   # 高于此 ΔADC 认为压得过重，缓慢回退卸力
+    tactile_flex_rate_deg_s: float = 12.0     # 收拢/回退速率 (deg/s)
+    tactile_flex_max_deg: float = 25.0        # 单指最大额外弯曲量 (deg)
+    tactile_flex_min_deg: float = -10.0       # 单指最大额外伸展量 (deg)
 
     # 阶段 2 轻触判停阈值（N）；达到后停止继续下压并锁存高度偏置，None 表示关闭
     touch_stop_force_n: float | None = 4.0
     touch_stop_hold_frames: int = 6
+    # 阶段 3 拇指贴背方向反作用力判停阈值（N）；手合拢到位后，沿 back_normal 出现反力持续 N 帧即切入按摩，None 关闭
+    back_stop_force_n: float | None = None
+    back_stop_hold_frames: int = 6
 
     # 仅对平移 3 轴做外力柔顺（屏蔽手指压点力臂产生的腕部力矩扰动），仍保留力矩硬上限保护
     translation_admittance_only: bool = True
@@ -174,6 +189,39 @@ def _send_hand_broadcast(hand, q_hand, stopped):
     hand.wait_commands(timeout=0.06)
 
 
+class _FourFingerTactileAdapter:
+    """四指 20 Hz 实时触觉抓取贴合微调：未碰到皮肤时向掌心/拇指方向缓慢收拢，碰到即停并维持。"""
+
+    def __init__(self, read_top2_fn, hand_limits, cfg: CompliantConfig):
+        self._read_top2 = read_top2_fn
+        self._limits = np.asarray(hand_limits, float)
+        self._low = float(cfg.tactile_contact_low_adc)
+        self._high = float(cfg.tactile_contact_high_adc)
+        self._step = np.deg2rad(float(cfg.tactile_flex_rate_deg_s)) * (float(cfg.dt) * hw.HAND_STRIDE)
+        self._min = np.deg2rad(float(cfg.tactile_flex_min_deg))
+        self._max = np.deg2rad(float(cfg.tactile_flex_max_deg))
+        self.bias = np.zeros(4, dtype=float)  # [食, 中, 无名, 小] 额外弯曲总量 (rad)
+
+    def adjust(self, q_hand_nom, *, active: bool):
+        if active:
+            loads = np.asarray(self._read_top2(), float)
+            if loads.shape == (5,) and np.isfinite(loads).all():
+                for f in range(4):
+                    val = float(loads[f + 1])
+                    if val < self._low:
+                        self.bias[f] += self._step
+                    elif val > self._high:
+                        self.bias[f] -= self._step
+                self.bias = np.clip(self.bias, self._min, self._max)
+        q_out = np.asarray(q_hand_nom, float).copy()
+        for f in range(4):
+            base_idx = 4 + 3 * f
+            # 60% MCP + 40% PIP：呈抓取状向皮肤和拇指收拢，用指腹而非指尖找受力面
+            q_out[base_idx + 1] += 0.6 * self.bias[f]
+            q_out[base_idx + 2] += 0.4 * self.bias[f]
+        return np.clip(q_out, self._limits[:, 0], self._limits[:, 1])
+
+
 class _ServoStream:
     """One clock, one hand worker and one trace for a complete Servo session."""
 
@@ -271,11 +319,14 @@ def _run_compliant_segment(
     q_hand_seq=None,
     close_feedback_lead=hw.HAND_STRIDE,
     hand=None,
+    hand_adapter=None,
     stream=None,
     desired_normal_seq=None,
     desired_base_seq=None,
     pad_feedback=None,
     touch_stop_force_n=None,
+    back_stop_force_n=None,
+    back_stop_dir=None,
     collision_force_n=None,
     realtime_sleep=True,
     t_offset_s=0.0,
@@ -293,6 +344,12 @@ def _run_compliant_segment(
     touch_count = 0
     touch_triggered = False
     touch_force_n = 0.0
+    back_count = 0
+    back_triggered = False
+    back_force_n = 0.0
+    back_dir = None if back_stop_dir is None else (
+        np.asarray(back_stop_dir, float) / float(np.linalg.norm(back_stop_dir))
+    )
     q_cmd = np.asarray(command_joint, float).copy()
     q_nom = np.asarray(q_nom_seq, float)
     filtered = None if filtered_state is None else np.asarray(filtered_state, float).copy()
@@ -362,6 +419,38 @@ def _run_compliant_segment(
             if touch_count >= int(cfg.touch_stop_hold_frames):
                 touch_triggered = True
                 touch_force_n = fn_meas
+                log_time.append(t_offset_s + elapsed)
+                log_stage.append(stage_id)
+                log_raw.append(raw)
+                log_comp.append(comp)
+                log_applied.append(applied)
+                log_desired.append(np.zeros(6))
+                log_fn.append(fn_meas)
+                log_target_pos.append(target_poses[i, :3, 3].copy())
+                log_cmd_pos.append(current_pose[:3, 3].copy())
+                log_dev_m.append(float(np.linalg.norm(current_pose[:3, 3] - target_poses[i, :3, 3])))
+                log_q.append(q_cmd.copy())
+                if stream is not None:
+                    timing[3] = time.monotonic()
+                    send_joint_fn(q_cmd, i, deadline)
+                    timing[4] = time.monotonic()
+                break
+
+        if back_stop_force_n is not None and back_dir is not None:
+            hand_ready = q_hand_seq is None or float(np.max(np.abs(q_hand_seq[i] - q_hand_seq[-1]))) <= 1e-6
+            fb_meas = float(filtered[:3] @ back_dir)
+            if hand_ready and fb_meas >= float(back_stop_force_n):
+                back_count += 1
+            else:
+                back_count = 0
+            if back_count >= int(cfg.back_stop_hold_frames):
+                back_triggered = True
+                back_force_n = fb_meas
+                print(
+                    f"{stage_name} 拇指贴背方向反力达 {fb_meas:.2f} N (>= {float(back_stop_force_n):.1f} N)，"
+                    "接触已建立，切入下一阶段。",
+                    flush=True,
+                )
                 log_time.append(t_offset_s + elapsed)
                 log_stage.append(stage_id)
                 log_raw.append(raw)
@@ -453,12 +542,19 @@ def _run_compliant_segment(
         current_pose = kin.forward(q_cmd) @ tool_tf
 
         if hand is not None and i % hw.HAND_STRIDE == 0:
+            q_hand_cmd = q_hand_seq[i]
+            if hand_adapter is not None:
+                adapt_active = (stage_id == bench.STAGE_MASSAGE) or (
+                    stage_id == bench.STAGE_CLOSE
+                    and float(np.max(np.abs(q_hand_seq[i] - q_hand_seq[-1]))) <= 1e-6
+                )
+                q_hand_cmd = hand_adapter.adjust(q_hand_cmd, active=adapt_active)
             feedback_at = n - 1 - close_feedback_lead
             if stage_id != bench.STAGE_CLOSE or not getattr(cfg, "verify_hand_at_close", False):
                 if not (stage_id == bench.STAGE_CLOSE and i == n - 1):
-                    stream.submit_hand("broadcast", _send_hand_broadcast, hand, q_hand_seq[i], stream.stopped)
+                    stream.submit_hand("broadcast", _send_hand_broadcast, hand, q_hand_cmd, stream.stopped)
             elif i < feedback_at:
-                stream.submit_hand("broadcast", _send_hand_broadcast, hand, q_hand_seq[i], stream.stopped)
+                stream.submit_hand("broadcast", _send_hand_broadcast, hand, q_hand_cmd, stream.stopped)
             elif i == feedback_at:
                 stream.submit_hand(
                     "feedback", hw.check_hand_tracking, hand, q_hand_seq[-1],
@@ -481,7 +577,8 @@ def _run_compliant_segment(
         log_q.append(q_cmd.copy())
 
     record.update(q_end=q_cmd, filtered_end=filtered,
-                  touch_triggered=touch_triggered, touch_force_n=touch_force_n)
+                  touch_triggered=touch_triggered, touch_force_n=touch_force_n,
+                  back_triggered=back_triggered, back_force_n=back_force_n)
     return record
 
 
@@ -547,30 +644,90 @@ def _resolve_back_and_hover_dirs(action, surface_frame, R_task, normal):
     return back_normal, hover_dir
 
 
-def _build_back_approach_seqs(n_descend, q_hand_close, n_massage, normal, back_normal, hover_dir, fn_seq, cfg: CompliantConfig):
-    """在 original 模式下生成阶段 2/3/4 期望反力序列（支持沿悬停斜向 F_h 或水平肩背 F_b）。"""
+def load_force_primitive(primitive_path):
+    """从示教 primitive.npz 读取归一化双面力基元曲线 (四指肩顶 a_top, 拇指肩背 a_back)。"""
+    path = Path(primitive_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"未找到示教力基元文件：{path}")
+    with np.load(path, allow_pickle=True) as data:
+        if "activation" not in data.files:
+            raise ValueError(f"力基元文件缺少 activation 字段：{path}")
+        act = np.asarray(data["activation"], float)
+    if act.ndim != 2 or act.shape[1] != 5 or len(act) < 2 or not np.isfinite(act).all():
+        raise ValueError(f"力基元 activation 形状无效：{act.shape}")
+    a_top = np.clip(act[:, 1:].mean(axis=1), 0.0, 1.0)
+    a_back = np.clip(act[:, 0], 0.0, 1.0)
+    return a_top, a_back
+
+
+def _build_force_primitive_seq(phases, normal, back_normal, start_vec, cfg: CompliantConfig):
+    """按相位生成阶段 4 动态力基元期望反力序列（Base 系），并与阶段 3 恒定力平滑衔接。"""
+    ph = np.asarray(phases, float)
+    if ph.ndim != 1 or len(ph) == 0 or not np.isfinite(ph).all():
+        raise ValueError("启用示教力基元需要有效的阶段 4 相位序列 phase")
+    fz_min, fz_max = (float(v) for v in cfg.force_primitive_normal_range_n)
+    fy_min, fy_max = (float(v) for v in cfg.force_primitive_back_range_n)
+    if min(fz_min, fz_max, fy_min, fy_max) < 0.0 or fz_max < fz_min or fy_max < fy_min:
+        raise ValueError("力基元期望力范围无效，须满足 0 <= f_min <= f_max")
+
+    a_top, a_back = load_force_primitive(cfg.force_primitive_path)
+    x = (ph % 1.0) * len(a_top)
+    i0 = x.astype(int) % len(a_top)
+    i1 = (i0 + 1) % len(a_top)
+    frac = x - np.floor(x)
+    top_seq = a_top[i0] + frac * (a_top[i1] - a_top[i0])
+    back_seq = a_back[i0] + frac * (a_back[i1] - a_back[i0])
+
+    fz = fz_min + (fz_max - fz_min) * top_seq
+    fy = fy_min + (fy_max - fy_min) * back_seq
+    fd = fz[:, None] * np.asarray(normal, float)[None, :] + fy[:, None] * np.asarray(back_normal, float)[None, :]
+
+    ramp_n = max(1, int(round(float(cfg.force_ramp_s) / float(cfg.dt))))
+    t = np.minimum(1.0, (np.arange(len(ph)) + 1) / ramp_n)
+    blend = t * t * (3.0 - 2.0 * t)
+    sv = np.asarray(start_vec, float).reshape(1, 3)
+    return (1.0 - blend)[:, None] * sv + blend[:, None] * fd
+
+
+def _build_back_approach_seqs(
+    n_descend, q_hand_close, n_massage, normal, back_normal, hover_dir, fn_seq, cfg: CompliantConfig,
+    *, phases4=None,
+):
+    """在 original 模式下生成阶段 2/3/4 期望反力序列（接触期恒定力，按摩期可选示教动态力基元）。"""
     fb = float(getattr(cfg, "desired_back_force_n", 0.0))
     fh = float(getattr(cfg, "desired_hover_force_n", 0.0))
+    prim_path = getattr(cfg, "force_primitive_path", None)
     if fb < 0.0 or not np.isfinite(fb) or fh < 0.0 or not np.isfinite(fh):
         raise ValueError("desired_back_force_n 与 desired_hover_force_n 必须为非负有限值")
-    if fb == 0.0 and fh == 0.0:
+    if fb == 0.0 and fh == 0.0 and not prim_path:
         return None, None, None, None
     dt = float(cfg.dt)
+    close_vec = fb * back_normal + fh * hover_dir
     descend_base = None
     if fh > 0.0 and n_descend > 0:
         ramp_d = max(1, int(round(float(cfg.force_ramp_s) / dt)))
         td = np.minimum(1.0, (np.arange(n_descend) + 1) / ramp_d)
-        descend_base = (td * td * (3.0 - 2.0 * td))[:, None] * (fh * hover_dir)[None, :]
-    close_vec = fb * back_normal + fh * hover_dir
+        descend_base = (td * td * (3.0 - 2.0 * td))[:, None] * close_vec[None, :]
     hand = np.asarray(q_hand_close, float)
     moving = np.flatnonzero(np.max(np.abs(hand - hand[-1]), axis=1) > 1e-7)
     start = int(moving[-1]) + 1 if moving.size else 0
     duration = max(dt, min(float(cfg.force_ramp_s), max(dt, (len(hand) - 1 - start) * dt)))
     t = np.clip((np.arange(len(hand)) - start) * dt / duration, 0.0, 1.0)
-    # 若阶段 2 已施加 F_h，则阶段 3 全程连续保持 F_h，避免阶段切换掉力；额外 F_b 仍在手合拢到位后爬升
-    close_base = (fh * hover_dir)[None, :] + (t * t * (3.0 - 2.0 * t))[:, None] * (fb * back_normal)[None, :]
-    massage_base = fn_seq[:, None] * normal[None, :] + close_vec[None, :]
-    latch_dir = -close_vec / float(np.linalg.norm(close_vec))
+    # 若阶段 2 已施加 F_h（含同时叠加的 F_b），则阶段 3 全程连续保持该合力，避免阶段切换掉力
+    if fh > 0.0:
+        close_base = np.broadcast_to(close_vec, (len(hand), 3)).copy()
+    elif fb > 0.0:
+        close_base = (t * t * (3.0 - 2.0 * t))[:, None] * (fb * back_normal)[None, :]
+    else:
+        close_base = None
+
+    if prim_path:
+        massage_base = _build_force_primitive_seq(phases4, normal, back_normal, close_vec, cfg)
+    else:
+        massage_base = fn_seq[:, None] * normal[None, :] + close_vec[None, :]
+
+    norm_c = float(np.linalg.norm(close_vec))
+    latch_dir = (-close_vec / norm_c) if norm_c > 1e-6 else None
     return descend_base, close_base, massage_base, latch_dir
 
 
@@ -641,6 +798,8 @@ def execute_compliant(
     phase_activation=None,
     sleeve_calibration=None,
     sleeve_limit=None,
+    record_sleeves=False,
+    sleeve_address=None,
     sensor_factory=None,
     devices_fn=None,
     realtime_sleep=True,
@@ -700,19 +859,46 @@ def execute_compliant(
     raw_offset = None
     touch_triggered = False
     touch_force_n = 0.0
+    sleeve_recorder = None
+    sleeve_rec_baseline = None
+    servo_start_ns = None
 
     with ExitStack() as stack:
         if sleeves is not None:
             sleeves.connect(stack)
+        elif record_sleeves:
+            sleeve_recorder = bench.Sleeves(address=sleeve_address)
+            sleeve_recorder.connect(stack)
+            sleeve_rec_baseline = np.median(sleeve_recorder.collect(0.5), axis=0)
+            print("TG629-L 指套只读录制已连接，起点空载基线采样完成。", flush=True)
         arm, hand = devices_fn(stack, robot_config, read_only=False)
         if not arm.is_enabled() or tuple(hand.joint_names) != bench.HAND_NAMES:
             raise ValueError("RM65 或 GaiaHand 未就绪")
         hw.prepare_hand(hand, allow_enable=False)
+        hand_limits = np.asarray(hand.get_joint_limits(), float)
         cols = hw.check_trajectory(
-            action["time_s"], action["qpos"], model, bench.HAND_NAMES, hand.get_joint_limits()
+            action["time_s"], action["qpos"], model, bench.HAND_NAMES, hand_limits
         )
         q_arm_all = action["qpos"][:, cols[0]]
         q_hand_all = action["qpos"][:, cols[1]]
+
+        hand_adapter = None
+        if getattr(cfg, "tactile_four_finger_adapt", False):
+            if sleeve_recorder is not None and sleeve_rec_baseline is not None:
+                def _read_live_top2():
+                    if not sleeve_recorder.samples:
+                        return np.zeros(5)
+                    raw_s = sleeve_recorder.samples[-1][1]
+                    return bench.top_two((raw_s - sleeve_rec_baseline)[bench.ORDER])
+
+                hand_adapter = _FourFingerTactileAdapter(_read_live_top2, hand_limits, cfg)
+                print(
+                    f"已启用四指 20 Hz 实时触觉抓取贴合微调（目标 ΔADC {cfg.tactile_contact_low_adc:g}~{cfg.tactile_contact_high_adc:g}，"
+                    f"速率 {cfg.tactile_flex_rate_deg_s:g}°/s，限幅 [{cfg.tactile_flex_min_deg:g}°, +{cfg.tactile_flex_max_deg:g}°]）。",
+                    flush=True,
+                )
+            else:
+                print("提示：已开启 tactile_four_finger_adapt，但未连接 TG629-L 指套，本次仅按名义手部轨迹运行。", flush=True)
 
         if not np.isclose(cfg.dt, hw.ARM_PERIOD):
             raise ValueError("控制周期与实机轨迹时钟不一致")
@@ -747,6 +933,7 @@ def execute_compliant(
             descend_base, close_base, desired_base, latch_dir = _build_back_approach_seqs(
                 close_idx - descend_idx + 1, q_hand_all[close_idx:massage_idx+1],
                 len(poses) - massage_idx, normal, back_normal, hover_dir, fn_seq, cfg,
+                phases4=phases4,
             )
 
         # A full collection can outlast the KWR57 response deadline. Finish
@@ -846,6 +1033,7 @@ def execute_compliant(
 
         print(f"开始柔顺回放 {stages}，共用 {cfg.dt * 1000:g} ms 透传时钟（单帧截止宽限 {max(cfg.dt, float(cfg.servo_deadline_s)) * 1000:g} ms）。", flush=True)
         try:
+            servo_start_ns = time.monotonic_ns()
             arm.start_servo(period=cfg.dt, command_only=True)
             servo_active = True
             try:
@@ -886,7 +1074,9 @@ def execute_compliant(
                             np.broadcast_to(q_cmd, (n_close, 6)),
                             np.broadcast_to(hold_pose, (n_close, 4, 4)), cfg.stiffness_close,
                             q_hand_seq=q_hand_all[close_idx:massage_idx+1], hand=hand,
+                            hand_adapter=hand_adapter,
                             desired_base_seq=close_base, pad_feedback=feedback,
+                            back_stop_force_n=cfg.back_stop_force_n, back_stop_dir=back_normal,
                             close_feedback_lead=close_feedback_lead)
                     poses4 = poses[massage_idx:].copy()
                     if sleeves is not None:
@@ -908,7 +1098,8 @@ def execute_compliant(
                     admittance.reset(init_def)
                     segment(bench.STAGE_MASSAGE, "过程 4/4 柔顺按摩", q_arm_all[massage_idx:],
                             poses4, cfg.stiffness_massage, q_hand_seq=q_hand_all[massage_idx:],
-                            hand=hand, desired_normal_seq=fn_seq, desired_base_seq=desired_base,
+                            hand=hand, hand_adapter=hand_adapter,
+                            desired_normal_seq=fn_seq, desired_base_seq=desired_base,
                             pad_feedback=feedback)
                     if stream.pending is not None:
                         stream.pending.result(timeout=0.2)
@@ -947,6 +1138,16 @@ def execute_compliant(
                               sleeve_raw_adc=np.array([s[1] for s in samples]),
                               sleeve_baseline=sleeves.zero, sleeve_limit=sleeves.limit,
                               sleeve_order=bench.ORDER, sleeve_floor=sleeves.floor, sleeve_scale=sleeves.scale)
+            elif sleeve_recorder is not None and sleeve_recorder.samples:
+                samples = list(sleeve_recorder.samples)
+                merged.update(
+                    sleeve_received_ns=np.array([s[0] for s in samples], dtype=np.int64),
+                    sleeve_raw_adc=np.array([s[1] for s in samples]),
+                    sleeve_baseline=sleeve_rec_baseline,
+                    sleeve_order=bench.ORDER,
+                )
+            if servo_start_ns is not None:
+                merged["sleeve_servo_start_ns"] = np.int64(servo_start_ns)
             np.savez_compressed(
                 run_dir / "compliant_run.npz",
                 **merged,
@@ -1093,6 +1294,7 @@ def simulate_compliant_dry_run(
         descend_base, close_base, desired_base, latch_dir = _build_back_approach_seqs(
             close_idx - descend_idx + 1, hand[close_idx:massage_idx+1],
             len(q_arm_all) - massage_idx, normal, back_normal, hover_dir, fn_seq, cfg,
+            phases4=phases4,
         )
 
     # Stage 2: Descend with touch-stop
@@ -1129,8 +1331,12 @@ def simulate_compliant_dry_run(
         admittance=admittance, compensator=compensator,
         command_joint=q_cmd, cfg=cfg, read_wrench_fn=virtual_sensor, send_joint_fn=sender(close_idx, True),
         desired_base_seq=close_base, pad_feedback=feedback,
+        q_hand_seq=hand[close_idx:massage_idx+1],
+        back_stop_force_n=cfg.back_stop_force_n, back_stop_dir=back_normal,
         filtered_state=filtered, realtime_sleep=False, t_offset_s=t_off,
     )
+    if mujoco_contact and s3.get("back_triggered"):
+        plant.advance(s3["q_end"], None)
     logs.append(s3)
     q_cmd, filtered, t_off = s3["q_end"], s3["filtered_end"], float(s3["time_s"][-1] + cfg.dt)
     # Stage 4: Massage

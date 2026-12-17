@@ -16,8 +16,8 @@ import numpy as np
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CALIBRATION_DIR = ROOT / 'workflow/output/base_heading'
-MODEL = ROOT / 'workflow/output/gaia_tool_urdf/rm65b_gaia20_fitted_preview.urdf'
+CALIBRATION_DIR = ROOT / 'workflow/output/calibration/base_heading'
+MODEL = ROOT / 'workflow/output/assets/gaia_tool_urdf/rm65b_gaia20_fitted_preview.urdf'
 CAPTURE_PYTHON = Path.home() / '文档/Hand_Motion/.venvs/capture/bin/python'
 UNIT_TO_M = {'mm': .001, 'cm': .01, 'm': 1.}
 STALE_SECONDS = .75

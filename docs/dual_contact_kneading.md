@@ -2,7 +2,7 @@
 
 ## 14:44 实机回放排查
 
-[实机日志与拇指间隙估计](../workflow/output/massage_1214/palmar/144205/kneading_k_qx1d77/reconstructed.png) · [逐帧 CSV](../workflow/output/massage_1214/palmar/144205/kneading_k_qx1d77/reconstructed.csv) · [同一定位重新仿真的三周期动画](../workflow/output/massage_1214/palmar/144205/kneading_k_qx1d77/comparison.mp4) · [逐指反馈](../workflow/output/massage_1214/palmar/144205/kneading_k_qx1d77/feedback.png)
+[实机日志与拇指间隙估计](../workflow/output/rm65_gaia/massage/20261214/palmar/144205/kneading_k_qx1d77/reconstructed.png) · [逐帧 CSV](../workflow/output/rm65_gaia/massage/20261214/palmar/144205/kneading_k_qx1d77/reconstructed.csv) · [同一定位重新仿真的三周期动画](../workflow/output/rm65_gaia/massage/20261214/palmar/144205/kneading_k_qx1d77/comparison.mp4) · [逐指反馈](../workflow/output/rm65_gaia/massage/20261214/palmar/144205/kneading_k_qx1d77/feedback.png)
 
 14:43:18 创建的计划使用 14:42:05 定位保存的 located_motion.npz，palmar=False。14:44:19 实机回放完成，第三、四阶段 Fd 均为零。下降时腕部法向反力达到 4.23 N，锁存外法向偏移 14.63 mm。按揉期间相对已偏移参考的额外退让中位数为 17.30 mm。按照每 5 ms 的机械臂关节指令与每 100 ms 的计划手型重建，取拇指指腹椭球到本次拟合背面的有符号间隙，按揉阶段为 32.6–45.0 mm，中位数 41.8 mm。日志没有实测指腹空间位置，不能把估计当成实测。
 
@@ -12,9 +12,9 @@
 
 ## 指腹模式 · 2026 年 12 月 16 日 14:14 定位
 
-[原回放与新技能的三周期动画](../workflow/output/massage_1214/palmar/kneading_d0h2jv6t/comparison.mp4) · [指腹侧视图](../workflow/output/massage_1214/palmar/kneading_d0h2jv6t/comparison.png) · [第三、四阶段力和逐指反馈](../workflow/output/massage_1214/palmar/kneading_d0h2jv6t/feedback.png) · [仿真统计](../workflow/output/massage_1214/palmar/kneading_d0h2jv6t/comparison.json)
+[原回放与新技能的三周期动画](../workflow/output/rm65_gaia/massage/20261214/palmar/kneading_d0h2jv6t/comparison.mp4) · [指腹侧视图](../workflow/output/rm65_gaia/massage/20261214/palmar/kneading_d0h2jv6t/comparison.png) · [第三、四阶段力和逐指反馈](../workflow/output/rm65_gaia/massage/20261214/palmar/kneading_d0h2jv6t/feedback.png) · [仿真统计](../workflow/output/rm65_gaia/massage/20261214/palmar/kneading_d0h2jv6t/comparison.json)
 
-在 [Notebook](../workflow/rm65_gaia_massage_compliant.ipynb) 里仅运行第 1 节参数格、3.2 和 3.3，就能复现离线对照。第 1 节统一设置 `REPLAY_MODE="palmar"`。针对当前第 3 节定位完成 3.2 后，4.1 设 `READ_LIVE_START=False` 可离线预演整段。第 5 节是实机动作，不能用“全部运行”。
+在 [Notebook](../workflow/rm65_gaia/massage/rm65_gaia_massage_compliant.ipynb) 里仅运行第 1 节参数格、3.2 和 3.3，就能复现离线对照。第 1 节统一设置 `REPLAY_MODE="palmar"`。针对当前第 3 节定位完成 3.2 后，4.1 设 `READ_LIVE_START=False` 可离线预演整段。第 5 节是实机动作，不能用“全部运行”。
 
 原手型的拇指指腹平均离拟合背面 25.05 mm，朝向与背面内法向平均相差 82.9°。小指模型已经进入肩面 6.21 mm。腕部有反力时，拇指仍可能悬空。广播或关节反馈超时也不能单独证明手指与假人干涉。
 
@@ -40,11 +40,11 @@
 
 在 2026 年 12 月 16 日 13:49 的定位数据上，原轨迹中拇指指腹与背面的平均拟合间隙为 9.55 mm。小指的模型指腹则向肩面内偏了 16.98 mm。单独移动整只手很难同时消除这两种偏差。新技能先调整腕姿和手型，再按示教相位改变期望反力方向。
 
-[查看三周期动画](../workflow/output/massage_1214/dual_contact/134949/kneading_zrwke0fr/comparison.mp4) · [查看侧视图和载荷曲线](../workflow/output/massage_1214/dual_contact/134949/kneading_zrwke0fr/comparison.png) · [查看 13:33 回放对应的对照动画](../workflow/output/massage_1214/dual_contact/133318/kneading_7w1urrq9/comparison.mp4)
+[查看三周期动画](../workflow/output/rm65_gaia/massage/20261214/dual_contact/134949/kneading_zrwke0fr/comparison.mp4) · [查看侧视图和载荷曲线](../workflow/output/rm65_gaia/massage/20261214/dual_contact/134949/kneading_zrwke0fr/comparison.png) · [查看 13:33 回放对应的对照动画](../workflow/output/rm65_gaia/massage/20261214/dual_contact/133318/kneading_7w1urrq9/comparison.mp4)
 
 ### 在 Notebook 中使用
 
-打开 [柔顺按摩回放](../workflow/rm65_gaia_massage_compliant.ipynb)，使用 GaiaHand 环境。
+打开 [柔顺按摩回放](../workflow/rm65_gaia/massage/rm65_gaia_massage_compliant.ipynb)，使用 GaiaHand 环境。
 
 1. 仅复查已有数据时，运行第 1 节参数单元格，直接运行 3.2、3.3。它们读取最近一次保存的定位或本次已生成的 LOCATED，不访问设备。3.2 保存独立的 skill.npz，3.3 生成同模型对照、逐帧仿真记录和动画。修改 COMPARE_HEIGHT_MM 后可以重跑误差对照。
 2. 迁移到另一组假人定位时，按原流程生成第 1.1 节基元和第 3 节定位，再运行 3.2。若使用 JSON，原始定位文件和对应点云必须仍在。要复现此处的旧球形模型，在第 1 节显式选 `REPLAY_MODE="dual"`。纯离线预演还需将 READ_LIVE_START 设为 False。第 4.2 节可查看完整臂手运动。
@@ -83,4 +83,4 @@
 
 偏移沿肩面外法向平移整个仿真假人。负值使假人远离机械手。2 N 是期望力预算，实际接触合力还受运动与接触模型影响。点云在小指侧存在遮挡，局部平面会向没有观测的区域外推。两次点云同时用于建模和仿真，无法独立验证真实曲面。真实指腹、安装偏差、接触材料和手指跟踪误差仍需在固定假人上核验。
 
-[旧模型三周期数据](../workflow/output/massage_1214/dual_contact/134949/kneading_zrwke0fr/comparison.json) · [高度偏差测试](../workflow/output/massage_1214/dual_contact/134949/kneading_zrwke0fr/height.json) · [方向对照数据](../workflow/output/massage_1214/kneading/134949/kneading_bu2jes1a/direction.json) · [原问题对应点云的结果](../workflow/output/massage_1214/dual_contact/133318/kneading_7w1urrq9/comparison.json)
+[旧模型三周期数据](../workflow/output/rm65_gaia/massage/20261214/dual_contact/134949/kneading_zrwke0fr/comparison.json) · [高度偏差测试](../workflow/output/rm65_gaia/massage/20261214/dual_contact/134949/kneading_zrwke0fr/height.json) · [方向对照数据](../workflow/output/rm65_gaia/massage/20261214/kneading/134949/kneading_bu2jes1a/direction.json) · [原问题对应点云的结果](../workflow/output/rm65_gaia/massage/20261214/dual_contact/133318/kneading_7w1urrq9/comparison.json)

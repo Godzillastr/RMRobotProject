@@ -15,13 +15,13 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import replay_rm65_gaia_hardware as replay
-from workflow.replay_notebook import plan_id
+from workflow.tools.replay_notebook import plan_id
 
 
 class ReplayNotebookTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        notebook = json.loads((ROOT / 'workflow/rm65_gaia_hardware_replay.ipynb').read_text())
+        notebook = json.loads((ROOT / 'workflow/rm65_gaia/hardware_replay/rm65_gaia_hardware_replay.ipynb').read_text())
         cls.cells = {c['id']: compile(''.join(c['source']), c['id'], 'exec')
                      for c in notebook['cells'] if c['cell_type'] == 'code'}
 
@@ -43,7 +43,7 @@ class ReplayNotebookTests(unittest.TestCase):
         self.cell('settings')
         path = self.ns['HAND_INIT_POSE_FILE']
         self.ns['HAND_PORT'] = str(self.plan)
-        book = json.loads((ROOT / 'workflow/rm65_gaia_hardware_replay.ipynb').read_text())
+        book = json.loads((ROOT / 'workflow/rm65_gaia/hardware_replay/rm65_gaia_hardware_replay.ipynb').read_text())
         move = next(''.join(c['source']) for c in book['cells'] if c['id']=='replay-return-init')
         with redirect_stdout(StringIO()):
             exec(move.replace('MOVE_TO_HAND_INIT_POSE = True', 'MOVE_TO_HAND_INIT_POSE = False'), self.ns)

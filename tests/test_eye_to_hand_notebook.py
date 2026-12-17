@@ -9,7 +9,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 
-NOTEBOOK = Path(__file__).resolve().parents[1] / 'workflow/eye_to_hand_calibration.ipynb'
+NOTEBOOK = Path(__file__).resolve().parents[1] / 'workflow/calibration/eye_to_hand_calibration.ipynb'
 
 
 def pose(angles, xyz):

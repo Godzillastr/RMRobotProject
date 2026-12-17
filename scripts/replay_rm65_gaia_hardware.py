@@ -33,7 +33,7 @@ from modules.robot_arm.realman import RM65Kinematics
 
 
 ARM_NAMES = tuple(f'joint{i}' for i in range(1, 7))
-DEFAULT_PLAN_DIR = replay.ROOT / 'workflow/output/rm65_gaia_hardware_replay'
+DEFAULT_PLAN_DIR = replay.ROOT / 'workflow/output/rm65_gaia/hardware_replay/runs'
 DEFAULT_HAND_PORT = '/dev/serial/by-id/usb-ElmueSoft__netcult.ch_elmue__CANable_2.5_Slcan_2055337651435015-if00'
 START_TOLERANCE = .01  # rad per joint
 START_MOVE_VELOCITY = 10  # controller MoveJ speed percentage
@@ -773,7 +773,7 @@ def load_reference_solver_settings(path):
     return settings, source
 
 
-def latest_replay_calibration(output=replay.ROOT / 'workflow/output'):
+def latest_replay_calibration(output=replay.ROOT / 'workflow/output/calibration'):
     return latest_calibration(output / 'four_ball_base', output / 'base_heading')
 
 

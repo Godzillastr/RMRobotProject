@@ -89,7 +89,7 @@ class ReferenceSettingsTests(unittest.TestCase):
         self.assertEqual(args.skeleton_solver_settings['trajectory_mode'],'sequential')
 
     def test_notebook_step_three_uses_current_pose_and_new_scene_inputs(self):
-        notebook = json.loads((ROOT / 'workflow/rm65_gaia_hardware_replay.ipynb').read_text())
+        notebook = json.loads((ROOT / 'workflow/rm65_gaia/hardware_replay/rm65_gaia_hardware_replay.ipynb').read_text())
         source = next(''.join(c['source']) for c in notebook['cells']
                       if c['cell_type'] == 'code' and "run_replay('plan'" in ''.join(c['source']))
         folder = Path(self.temp.name)

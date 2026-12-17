@@ -22,7 +22,7 @@ from test_realman import FakeSDK
 from test_kinematics import reference_forward
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / 'workflow/human_robot_interaction.py'
+SCRIPT = ROOT / 'workflow/control/admittance/human_robot_interaction.py'
 INITIAL_TARGET = [0.011658799103716498, -0.014852752125886447, 0.9682912173118308,
                   -0.022828906066808857, 0.6174625540084141, 0.017767451901815574]
 
@@ -47,8 +47,8 @@ def main_with_settings(**settings):
 
 class InteractionConfigurationTests(unittest.TestCase):
     def setUp(self):
-        self.assertIsNotNone(importlib.util.find_spec('workflow.interaction_config'), '缺少导纳工作流配置')
-        self.config_api = importlib.import_module('workflow.interaction_config')
+        self.assertIsNotNone(importlib.util.find_spec('workflow.control.admittance.interaction_config'), '缺少导纳工作流配置')
+        self.config_api = importlib.import_module('workflow.control.admittance.interaction_config')
 
     def test_unstable_integration_and_bad_runtime_limits_are_rejected(self):
         for options in ({'dt': .02}, {'damping': [1000] * 6}, {'mass': [0] * 6},
@@ -168,8 +168,8 @@ class StreamingPort(SerialDouble):
 class InteractionRuntimeTests(unittest.TestCase):
     def setUp(self):
         self.assertTrue(SCRIPT.is_file(), '缺少固定参数导纳执行程序')
-        self.api = importlib.import_module('workflow.human_robot_interaction')
-        self.Config = importlib.import_module('workflow.interaction_config').InteractionConfig
+        self.api = importlib.import_module('workflow.control.admittance.human_robot_interaction')
+        self.Config = importlib.import_module('workflow.control.admittance.interaction_config').InteractionConfig
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / 'run.npz'

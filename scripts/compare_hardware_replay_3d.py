@@ -7,7 +7,7 @@
 用法示例（请使用与 Notebook 一致的 mimic Python 环境运行）:
     /home/dx/文档/Hand_Motion/.venvs/mimic/bin/python scripts/compare_hardware_replay_3d.py
     /home/dx/文档/Hand_Motion/.venvs/mimic/bin/python scripts/compare_hardware_replay_3d.py --speed 2 --paused
-    /home/dx/文档/Hand_Motion/.venvs/mimic/bin/python scripts/compare_hardware_replay_3d.py --save-mp4 workflow/output/hardware_replay_sim/hand_21pt_compare.mp4
+    /home/dx/文档/Hand_Motion/.venvs/mimic/bin/python scripts/compare_hardware_replay_3d.py --save-mp4 workflow/output/rm65_gaia/hardware_replay/sim/hand_21pt_compare.mp4
 """
 
 import argparse
@@ -31,7 +31,7 @@ from modules.offline_grasp.compare_view import CHAINS, configure_fonts
 import replay_rm65_gaia_demo as replay
 
 
-DEFAULT_PLAN_DIR = ROOT / 'workflow/output/hardware_replay_sim'
+DEFAULT_PLAN_DIR = ROOT / 'workflow/output/rm65_gaia/hardware_replay/sim'
 FINGERS = ('thumb', 'index', 'middle', 'ring', 'little')
 
 

@@ -40,10 +40,14 @@ def plan_summary(model, action):
     return result
 
 
+def analysis_source_output(output):
+    return workflow.replay.ROOT / 'workflow/output/rm65_gaia/analysis' / (Path(output).stem + '_source.npz')
+
+
 def save_replan(model, action, old, config, recording, output, source_plan):
     """Validate and save an already computed action using common timing logic."""
     output = Path(output)
-    source_output = output.parent.parent / 'rm65_gaia_analysis' / (output.stem + '_source.npz')
+    source_output = analysis_source_output(output)
     summary_output = output.with_suffix('.summary.json')
     for path in (output, source_output, summary_output):
         if path.exists():
@@ -90,8 +94,7 @@ def save_replan(model, action, old, config, recording, output, source_plan):
 def replan(source_plan, output, method='skeleton', initialization_mode='continuous', knot_interval_s=.05,
            lsmr_tol=1e-6, trajectory_mode='global', max_recorded_slowdown=None,max_total_slowdown=None):
     output = Path(output)
-    for path in (output, output.with_suffix('.summary.json'),
-                 output.parent.parent / 'rm65_gaia_analysis' / (output.stem + '_source.npz')):
+    for path in (output, output.with_suffix('.summary.json'), analysis_source_output(output)):
         if path.exists():
             raise FileExistsError(f'输出已存在，保留原文件：{path}')
     loader = workflow.load_planning_failure if Path(source_plan).suffix == '.json' else workflow.load_plan

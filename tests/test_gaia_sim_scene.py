@@ -8,7 +8,7 @@ import mujoco
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-STL = ROOT / 'workflow/output/distribution_build/RobotProject/workflow/output/gaia_tool_urdf/方块.stl'
+STL = ROOT / 'workflow/output/build/distribution/RobotProject/workflow/output/gaia_tool_urdf/方块.stl'
 
 
 class SceneTests(unittest.TestCase):

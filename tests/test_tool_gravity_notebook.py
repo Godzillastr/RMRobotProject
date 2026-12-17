@@ -15,10 +15,10 @@ from scipy.spatial.transform import Rotation
 
 from modules.algorithm.force_compensation import ForceCompensator
 from modules.algorithm.kinematics import RM65Kinematics
-from workflow.interaction_config import load_config
+from workflow.control.admittance.interaction_config import load_config
 
 
-NOTEBOOK = Path(__file__).resolve().parents[1] / 'workflow/tool_gravity_identification.ipynb'
+NOTEBOOK = Path(__file__).resolve().parents[1] / 'workflow/calibration/tool_gravity_identification.ipynb'
 
 
 class ToolGravityNotebookTests(unittest.TestCase):

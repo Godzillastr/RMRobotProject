@@ -15,8 +15,8 @@ sys.path.insert(0, str(ROOT))
 from modules.massage.skill import SESSION, GEOMETRY, skeleton
 
 DATA = SESSION.parent / "20261214_142414_906882862"
-OUT = ROOT / "workflow/output/massage_1214/skeleton"
-MODEL = ROOT / "workflow/output/shoulder_eval/rgbd/rtmpose-m.onnx"
+OUT = ROOT / "workflow/output/rm65_gaia/massage/20261214/skeleton"
+MODEL = ROOT / "workflow/output/rm65_gaia/massage/shoulder_eval/rgbd/rtmpose-m.onnx"
 # Fixed 240 x 320 crop around the bust in this 640 x 360 recording.
 SCALE = 1.25
 CENTER = np.array([240.0, 195.0])

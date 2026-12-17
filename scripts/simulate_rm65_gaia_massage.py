@@ -18,10 +18,10 @@ import numpy as np
 from modules.massage.skill import SESSION, extract, depth_patch
 from modules.massage.physics import Shoulder, scene, plan, rollout, metrics, FINGERS
 
-OUT = ROOT / "workflow/output/massage_bust"
+OUT = ROOT / "workflow/output/rm65_gaia/massage/bust"
 INTR = (
     ROOT
-    / "workflow/output/rgbd_tsdf_scan/camera_only_20261210T203457_053055/session.json"
+    / "workflow/output/scan/rgbd_tsdf/camera_only_20261210T203457_053055/session.json"
 )
 
 

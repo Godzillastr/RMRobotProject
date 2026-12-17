@@ -74,8 +74,8 @@ class OfflineGraspTests(unittest.TestCase):
 
     def test_absolute_recording_rejects_unreachable_wrist_before_ik(self):
         root=Path(__file__).resolve().parents[1]
-        recording=root/'workflow/output/offline_grasp_inputs/20261205_221830_136578913_0-7.3/recording.json'
-        calibration=root/'workflow/output/cube_reconstruction/20261205_221830_136578913/calibration.json'
+        recording=root/'workflow/output/rm65_gaia/offline_grasp/inputs/20261205_221830_136578913_0-7.3/recording.json'
+        calibration=root/'workflow/output/rm65_gaia/cube_reconstruction/20261205_221830_136578913/calibration.json'
         with TemporaryDirectory() as folder:
             output=Path(folder)/'plan'
             with self.assertRaisesRegex(ValueError,'不可达'):
@@ -92,7 +92,7 @@ class OfflineGraspTests(unittest.TestCase):
 
     def test_scene_initialization_uses_plan_world_base_pose(self):
         root=Path(__file__).resolve().parents[1]
-        path=root/'workflow/output/offline_grasp/20261205_221830_136578913_reach_baseline/planning/plan_with_wrist_diagnostics.npz'
+        path=root/'workflow/output/rm65_gaia/offline_grasp/runs/20261205_221830_136578913_reach_baseline/planning/plan_with_wrist_diagnostics.npz'
         with np.load(path,allow_pickle=False) as archive:action=dict(archive)
         action=self.api('planning').recorded_only(action)
         original=self.api('simulation').initialize_scene(action)

@@ -38,8 +38,8 @@ from view_rm65_mocap_live import UNIT_TO_M, load_calibration
 
 
 DEFAULT_SESSION = ROOT / 'workflow/data/20261209_195858_159602031'
-DEFAULT_REFERENCE_PLAN = ROOT / 'workflow/output/rm65_gaia_hardware_replay/rm65_gaia_20261202_skeleton_continuous.npz'
-DEFAULT_OUTPUT_ROOT = ROOT / 'workflow/output/hardware_replay_sim'
+DEFAULT_REFERENCE_PLAN = ROOT / 'workflow/output/rm65_gaia/hardware_replay/runs/rm65_gaia_20261202_skeleton_continuous.npz'
+DEFAULT_OUTPUT_ROOT = ROOT / 'workflow/output/rm65_gaia/hardware_replay/sim'
 
 # 来自法兰同轴圆柱四球实测标定 (flange_coaxial_cylinder_four_markers, unit=m)
 DEFAULT_T_BASE_MOCAP = np.array([
@@ -54,7 +54,7 @@ DEFAULT_RIGID1_MOCAP_POS_MM = (342.71, 15.62, 306.10)
 DEFAULT_RIGID1_MOCAP_QUAT_XYZW = (-0.001631, -0.143451, 0.002714, 0.989653)
 DEFAULT_ARM_START_DEG = (73.07, 46.41, 105.88, -93.84, -93.04, 68.53)
 
-# 与 workflow/rm65_gaia_hardware_replay.ipynb 保持一致的五指 M3 指甲偏置 (mm)
+# 与 workflow/rm65_gaia/hardware_replay/rm65_gaia_hardware_replay.ipynb 保持一致的五指 M3 指甲偏置 (mm)
 DEFAULT_NAIL_OFFSETS_MM = {
     'thumb': [-10.35, -1.05, 5.97],
     'index': [-7.92, -1.15, 0.00],
@@ -247,7 +247,7 @@ def parse_args(argv=None):
     parser.add_argument('--recording', type=Path, default=DEFAULT_SESSION,
                         help='原始录制目录（含 mocap_raw.jsonl）或已准备的 recording.json')
     parser.add_argument('--prepared-dir', type=Path,
-                        help='原始会话预处理输出缓存目录（默认写到 workflow/output/hardware_replay_sim/）')
+                        help='原始会话预处理输出缓存目录（默认写到 workflow/output/rm65_gaia/hardware_replay/sim/）')
     parser.add_argument('--force-prepare', action='store_true', help='忽略缓存重新预处理原始录制')
     parser.add_argument('--start', type=float, help='截取起点（原始录制时间秒）')
     parser.add_argument('--end', type=float, help='截取终点（原始录制时间秒）')

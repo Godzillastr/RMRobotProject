@@ -9,7 +9,7 @@ from replay_rm65_gaia_hardware import (DEFAULT_HAND_PORT, HAND_PROBE_STEP_DEG,
                                        probe_hand_from_current, run_standalone)
 from replay_rm65_gaia_demo import OUTPUT
 
-HAND_MODEL = OUTPUT / 'gaia_tool_urdf/gaiahand20_right.urdf'
+HAND_MODEL = OUTPUT / 'assets/gaia_tool_urdf/gaiahand20_right.urdf'
 
 
 @contextmanager

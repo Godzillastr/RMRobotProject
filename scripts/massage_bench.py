@@ -94,6 +94,57 @@ class Sleeves:
         return np.stack([a for _, a in part])
 
 
+def _validate_sleeve_calibration(cal):
+    if not cal.get("valid", True) or str(cal.get("device", "TG629-L")) != "TG629-L":
+        raise ValueError("标定未通过或设备型号不匹配")
+    if not np.array_equal(cal["order"], ORDER):
+        raise ValueError("指套通道顺序不匹配")
+    for key, shape in (("baseline", (5, 9)), ("noise", (5,)), ("response", (5, 5))):
+        values = cal[key]
+        if values.shape != shape or not np.isfinite(values).all() or (values < 0).any():
+            raise ValueError(f"指套标定 {key} 无效")
+    response = cal["response"]
+    if (not np.array_equal(response.argmax(1), np.arange(5))
+            or np.any(response.diagonal() <= np.maximum(3 * cal["noise"], 5))):
+        raise ValueError("指套映射错误或响应过低")
+
+
+def aggregate_sleeve_calibrations(folder, address):
+    """Combine successful 4.3 sessions, giving each session equal weight."""
+    folder = Path(folder)
+    sources = []
+    values = {"baseline": [], "noise": [], "response": []}
+    legacy = 0
+    for path in sorted(folder.glob("tg629_cal_*.npz")):
+        try:
+            with np.load(path) as cal:
+                if not cal["valid"] or str(cal["device"]) != "TG629-L":
+                    continue
+                recorded = str(cal["address"])
+                if recorded and recorded.upper() != (address or "").upper():
+                    continue
+                _validate_sleeve_calibration(cal)
+                session = {key: cal[key] for key in values}
+        except (KeyError, ValueError, OSError) as exc:
+            print(f"跳过 {path.name}，{exc}")
+            continue
+        sources.append(path.name)
+        legacy += int(not recorded)
+        for key, rows in values.items():
+            rows.append(session[key])
+    if not sources:
+        raise ValueError("没有可用的历史标定，请检查设备地址或开启现场标定")
+    if legacy:
+        print(f"包含 {legacy} 份未记录蓝牙地址的旧标定，按同一套 TG629-L 处理")
+    result = {key: np.median(rows, axis=0) for key, rows in values.items()}
+    result.update(order=ORDER, address=address or "", device="TG629-L", valid=True, sources=sources)
+    _validate_sleeve_calibration(result)
+    output = folder / datetime.now().strftime("tg629_median_%Y%m%d_%H%M%S_%f.npz")
+    np.savez_compressed(output, **result)
+    print(f"已合并 {len(sources)} 份标定，拇食中无小响应中位数 ΔADC", result["response"].diagonal())
+    return output
+
+
 class PadSleeves:
     """TG629-L responses in Gaia order. No ADC-to-newton conversion."""
 
@@ -101,17 +152,13 @@ class PadSleeves:
         if calibration is None or limit is None:
             raise ValueError("指腹模式必须提供 TG629-L 标定和五指单点 ADC 停机阈值")
         with np.load(calibration) as cal:
+            _validate_sleeve_calibration(cal)
             self.zero = cal["baseline"].astype(float)
             self.limit = np.asarray(limit, float)
             noise, response = cal["noise"], cal["response"]
             self.address = str(cal["address"]) or None
-            if (not np.array_equal(cal["order"], ORDER) or self.zero.shape != (5, 9)
-                    or noise.shape != (5,) or response.shape != (5, 5)
-                    or self.limit.shape != (5,) or not all(np.isfinite(x).all()
-                    for x in (self.zero, noise, response, self.limit))
-                    or (self.zero < 0).any() or (noise < 0).any()
-                    or not np.array_equal(response.argmax(1), np.arange(5))):
-                raise ValueError("指套标定、通道或五指停机阈值无效")
+            if self.limit.shape != (5,) or not np.isfinite(self.limit).all():
+                raise ValueError("五指停机阈值无效")
             self.floor = np.maximum(3 * noise, 5)
             self.scale = response.diagonal()
             if (np.any(self.scale <= self.floor) or np.any(self.limit <= self.floor)

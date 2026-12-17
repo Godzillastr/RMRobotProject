@@ -20,16 +20,16 @@
 ## 2. 已解决问题归档（Resolved Issues）
 
 ### [已解决] ISS-006 · 六维导纳控制一触碰即剧烈震荡（2026-12-15 → 2026-12-15）
-- **现象**：运行 `workflow/human_robot_interaction.py` 静止悬停正常，手轻碰末端后立即产生约 10 Hz 剧烈震荡，角速度冲至 `-0.86 rad/s` 触发 `AdmittanceVelocityLimitError`。
+- **现象**：运行 `workflow/control/admittance/human_robot_interaction.py` 静止悬停正常，手轻碰末端后立即产生约 10 Hz 剧烈震荡，角速度冲至 `-0.86 rad/s` 触发 `AdmittanceVelocityLimitError`。
 - **根因**：末端负载约 1.0 kg、质心伸出传感器 ~97 mm，且力传感器有效刷新间隔约 15–20 ms；原旋转通道虚拟惯量 `0.02` 与阻尼 `0.8` 过小（时间常数仅 25 ms），导致 1 kg 负载的惯性反作用力矩滞后形成旋转通道正反馈发散。
 - **解决方案**：增大旋转虚拟惯量与阻尼至 `mass = [8.0, 8.0, 8.0, 0.5, 0.5, 0.5]`、`damping = [180.0, 180.0, 180.0, 4.0, 4.0, 4.0]`，实机恢复平稳柔顺悬停。
-- **涉及文件**：`workflow/human_robot_interaction.py`
+- **涉及文件**：`workflow/control/admittance/human_robot_interaction.py`
 
 ### [已解决] ISS-005 · 末端工具重力辨识流程改造与底噪筛查拦截（2026-12-15 → 2026-12-15）
 - **现象**：原重力辨识 Notebook 包含 `MoveJ` 初始运动与置零步骤，且实机采集时因坤维 KWR57 静止底噪标准差约 `0.18–0.20 N` 超过默认 `STD_LIMIT = 0.15 N` 被拦截。
 - **根因**：原流程未改为纯只读，且 `STD_LIMIT` 阈值低于传感器实际静态底噪。
 - **解决方案**：将 `tool_gravity_identification.ipynb` 改为全程只读（彻底移除 `MoveJ` 与使能代码），并将 `STD_LIMIT` 放宽至 `[0.35, 0.35, 0.35, 0.015, 0.015, 0.015]`；采集 13 组姿态完成辨识（工具质量 `0.9988 kg`，条件数 `2.34`）并写入配置。
-- **涉及文件**：`workflow/tool_gravity_identification.ipynb`、`workflow/configs/human_robot_interaction.json`、`workflow/human_robot_interaction.py`、`workflow/output/tool_gravity/tool_gravity_calibration_20261215.json`
+- **涉及文件**：`workflow/calibration/tool_gravity_identification.ipynb`、`workflow/configs/human_robot_interaction.json`、`workflow/control/admittance/human_robot_interaction.py`、`workflow/output/calibration/tool_gravity/tool_gravity_calibration_20261215.json`
 
 ### [已解决] ISS-004 · 过程 4/4 同步按摩阶段 GaiaHand 反馈超时（2026-12-14 → 2026-12-14）
 - **现象**：四阶段实机按摩中，过程 1–3 顺利通过，进入过程 4/4 同步按摩即报 `RuntimeError: GaiaHand 指令或实测反馈超时，结束回放`。
@@ -45,7 +45,7 @@
   2. 分段执行统一采用 `command_only=True`，过程 4 起点手部容差与合拢容差对齐；
   3. 去掉多余哈希审批阻断，支持无指套模式并修复第 7 步缺失 `adc.npz` 提示；
   4. 新增双肩与 `Rigid1` 的 JSON 持久化（`saved_target_pose.json`）及 `READ_LIVE_TARGET` 开关。
-- **涉及文件**：`scripts/massage_bench.py`、`modules/massage/localize.py`、`workflow/rm65_gaia_massage_replay.ipynb`
+- **涉及文件**：`scripts/massage_bench.py`、`modules/massage/localize.py`、`workflow/rm65_gaia/massage/rm65_gaia_massage_replay.ipynb`
 
 ### [已解决] ISS-002 · GaiaHand 合拢终点小指跟踪误差超限（2026-12-12 → 2026-12-12）
 - **现象**：实机回放合拢阶段结束时，`right_little_joint_2` 偏差 `-3.02°` 超过原容差 `2.29°`（`0.04 rad`）触发 `HandTrackingError`，但电机无报错码。

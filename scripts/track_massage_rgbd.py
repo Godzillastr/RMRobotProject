@@ -19,11 +19,11 @@ else:
 OUT = demo.OUT.parent / "rgbd_icp"
 CAL = (
     demo.ROOT
-    / "workflow/output/rgbd_tsdf_scan/camera_only_20261210T203457_053055/session.json"
+    / "workflow/output/scan/rgbd_tsdf/camera_only_20261210T203457_053055/session.json"
 )
 BASE = (
     demo.ROOT
-    / "workflow/output/four_ball_base/hardware_20261214T040128_780015Z_0cdf94/base_pose_calibration_040356_510610Z.json"
+    / "workflow/output/calibration/four_ball_base/hardware_20261214T040128_780015Z_0cdf94/base_pose_calibration_040356_510610Z.json"
 )
 # Color optical frame to TCP, metres, transcribed from the user's Tsai result.
 TCP_CAMERA = np.array(

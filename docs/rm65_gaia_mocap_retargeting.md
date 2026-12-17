@@ -23,12 +23,12 @@ cd /home/dx/文档/RMRobotProject
 /home/dx/文档/Hand_Motion/.venvs/mimic/bin/python \
   scripts/replay_rm65_gaia_demo.py \
   --ako-thumb-anchor --start 11.85 --end 12.70 \
-  --trajectory workflow/output/ako_fingertips_11.85-12.70.npz
+  --trajectory workflow/output/archive/mocap_20261127/ako_fingertips_11.85-12.70.npz
 
 MUJOCO_GL=egl /home/dx/文档/Hand_Motion/.venvs/mimic/bin/python \
   scripts/replay_rm65_gaia_demo.py \
-  --ako-thumb-anchor --trajectory workflow/output/ako_fingertips_11.85-12.70.npz \
-  --video workflow/output/ako_fingertips_11.85-12.70.mp4
+  --ako-thumb-anchor --trajectory workflow/output/archive/mocap_20261127/ako_fingertips_11.85-12.70.npz \
+  --video workflow/output/archive/mocap_20261127/ako_fingertips_11.85-12.70.mp4
 ```
 
 导出视频需要 FFmpeg。已有同名输出时请换文件名。播放已保存的 NPZ 时可以用 `--view` 打开交互窗口。若读取 NPZ 时再指定起止时间，会在已有轨迹上截取录制段，跳过初始化、接近和停顿。
@@ -37,9 +37,9 @@ MUJOCO_GL=egl /home/dx/文档/Hand_Motion/.venvs/mimic/bin/python \
 
 | 参数 | 默认输入 | 用途 |
 | --- | --- | --- |
-| `--model` | `workflow/output/gaia_tool_urdf/rm65b_gaia20_fitted_preview.urdf` | RM65、固定末端工装和 GaiaHand 的装配模型。见 [URDF 装配说明](rm65_gaia_urdf_assembly.md)。 |
-| `--wrist` | `workflow/output/relative_wrist_20261127_222637_317453262/relative_wrist.npz` | 人手腕相对 `Rigid1` 的平移（mm）和旋转。 |
-| `--hand-dir` | `workflow/output/20261127_222637_317453262_gaia_right_ako_100hz/` | `trajectory.npz` 提供原始腕部坐标系下的 21 个关键点（m）、有效标志和 AKO 手指关节角。 `manifest.json` 提供关节名、手型缩放系数和指尖相对末节连杆的偏移。 |
+| `--model` | `workflow/output/assets/gaia_tool_urdf/rm65b_gaia20_fitted_preview.urdf` | RM65、固定末端工装和 GaiaHand 的装配模型。见 [URDF 装配说明](rm65_gaia_urdf_assembly.md)。 |
+| `--wrist` | `workflow/output/archive/mocap_20261127/relative_wrist_20261127_222637_317453262/relative_wrist.npz` | 人手腕相对 `Rigid1` 的平移（mm）和旋转。 |
+| `--hand-dir` | `workflow/output/archive/mocap_20261127/20261127_222637_317453262_gaia_right_ako_100hz/` | `trajectory.npz` 提供原始腕部坐标系下的 21 个关键点（m）、有效标志和 AKO 手指关节角。 `manifest.json` 提供关节名、手型缩放系数和指尖相对末节连杆的偏移。 |
 | `--mocap` | `~/文档/Hand_Motion/Hand_data/output/mocap/20261127_222637_317453262/mocap_raw.jsonl` | 原始动捕中的 `Rigid1`（刚体 ID 0）和三个标记点（20000、20001、20002）。 |
 
 脚本根据 AKO 文件的 `source_indices` 取原始帧，并核对时间戳和帧号。换录制时应同时指定与该录制匹配的腕部、AKO 和原始动捕输入。目录名的 `100hz` 指上游采样设置，回放按文件里的实际时间戳播放。
@@ -96,7 +96,7 @@ p_B_i(t) = R_B_H(t) · p_H_i(t) + t_B_H(t)
 | 中位数 | 0.00 | 1.03 | 0.39 | 0.66 | 0.57 |
 | 最大值 | 0.08 | 1.11 | 0.85 | 0.87 | 1.92 |
 
-上一版缩放拇指到其他四指的间距后，这四根手指的误差中位数约为 62–71 mm。查看新版时可同时对照五指误差和运动幅度。[MuJoCo 回放视频](../workflow/output/arm_hand_20261127_222637_317453262_ako_fingertips_11.85-12.70.mp4)
+上一版缩放拇指到其他四指的间距后，这四根手指的误差中位数约为 62–71 mm。查看新版时可同时对照五指误差和运动幅度。[MuJoCo 回放视频](../workflow/output/archive/mocap_20261127/arm_hand_20261127_222637_317453262_ako_fingertips_11.85-12.70.mp4)
 
 - **绿色**为录制的五指指尖目标，**粉色**为 GaiaHand 指尖，**青色**为原始手部参考点。橙色三角形连接 `Rigid1` 的三个动捕标记，RGB 轴显示 `Rigid1` 朝向。
 - NPZ 的 `qpos`、`time_s`、`stage` 保存回放关节、时间和阶段，`hand_valid` 指示有效帧。`tip_target_pos` 和 `tip_pos` 的单位为米，`tip_error_mm` 的单位为毫米。五指列顺序为拇指、食指、中指、无名指、小指。
@@ -146,12 +146,12 @@ p_B_i(t) = R_B_H(t) · p_H_i(t) + t_B_H(t)
 这次偏置为首帧模型估计，15 节骨段相对该参考的最大旋转误差仍约 58.4°，不能据此宣称完整骨骼姿态完全对齐；准确的中立位/骨轴对应关系仍需实测标定。上述结果仅做离线几何与指令验证，没有执行实机。
 
 最终计划与详细指标：
-- `workflow/output/rm65_gaia_hardware_replay/rm65_gaia_20261202_skeleton_continuous.npz`
-- `workflow/output/rm65_gaia_hardware_replay/rm65_gaia_20261202_skeleton_continuous.summary.json`
-- `workflow/output/rm65_gaia_analysis/skeleton_comparison.json`
-- `workflow/output/rm65_gaia_analysis/skeleton_comparison.png`
+- `workflow/output/rm65_gaia/hardware_replay/runs/rm65_gaia_20261202_skeleton_continuous.npz`
+- `workflow/output/rm65_gaia/hardware_replay/runs/rm65_gaia_20261202_skeleton_continuous.summary.json`
+- `workflow/output/rm65_gaia/analysis/skeleton_comparison.json`
+- `workflow/output/rm65_gaia/analysis/skeleton_comparison.png`
 
-本次 70 项相关回归测试通过。mimic 环境全量 311 项中另有 20 项因缺少 serial、protobuf/google、cv2 或跨项目 `modules.mocap` 路径而未通过，详见 `workflow/output/rm65_gaia_analysis/skeleton_full_test_run.log`。
+本次 70 项相关回归测试通过。mimic 环境全量 311 项中另有 20 项因缺少 serial、protobuf/google、cv2 或跨项目 `modules.mocap` 路径而未通过，详见 `workflow/output/rm65_gaia/analysis/skeleton_full_test_run.log`。
 
 ### 连续初始化超出求解预算
 
@@ -159,17 +159,17 @@ p_B_i(t) = R_B_H(t) · p_H_i(t) + t_B_H(t)
 
 默认 `initialization_mode='continuous'` 恢复用户认可的 `rm65_gaia_20261202_skeleton_continuous.npz` 的连续初始化策略：逐帧沿用上一完整臂手解，要求每帧局部求解收敛，不自动尝试其他分支，也不把预算耗尽的候选送入全段优化。额外的连续求解预算只影响困难帧，不改变已经在 100 次内收敛的结果。Notebook 第 4 步显式传入 `--skeleton-initialization continuous`，新计划将记录这一设置。15 mm 验收门槛没有放宽；现场位姿不同仍可能生成不了合格计划。
 
-`rm65_gaia_20261202T191330_911639.planning_failure.json` 中第 642 帧在 100 次评估时停止，保持目标和先验沿原解继续 25 次即收敛，总计 125 次，五指最大误差 7.44 mm。生产求解路径已用该帧的原始输入与前序完整解复核，记录为 `workflow/output/rm65_gaia_diagnostics/site191330_frame642_production_verification.json`。配置 `initializer_continued_frames` 与 `initializer_diagnostics` 会记录发生续算的帧；预算耗尽属于未收敛，报错不再误称“数值失败”。
+`rm65_gaia_20261202T191330_911639.planning_failure.json` 中第 642 帧在 100 次评估时停止，保持目标和先验沿原解继续 25 次即收敛，总计 125 次，五指最大误差 7.44 mm。生产求解路径已用该帧的原始输入与前序完整解复核，记录为 `workflow/output/rm65_gaia/diagnostics/site191330_frame642_production_verification.json`。配置 `initializer_continued_frames` 与 `initializer_diagnostics` 会记录发生续算的帧；预算耗尽属于未收敛，报错不再误称“数值失败”。
 
 针对用户指出的手朝向错误，骨骼计划还检查原始采样点的手腕朝向误差，默认上限 30°（认可基准约 13–20°，此前错误现场约 47–59°），超出时即使指尖贴近也拒绝保存计划。该检查使用 `error_mm_deg` 的第二列，对照录制掌面映射后的手腕目标；重定时后的密集指尖/捏合与指令限速检查保持原有门槛。这里仍不代表接触力或碰撞验收。
 
-本次现场输入的续算诊断完成了 727 帧初始化，但最终多帧优化在 100 次预算内没有收敛，未生成可用计划。不能把“第 642 帧已修复”解读为整个新现场动作已经正确。83 项相关测试通过；实际已有计划回归确认原基准的 19.63° 手腕误差可以通过新增门槛，而用户否定的旧现场结果 59.24° 被拒绝，验证记录为 `workflow/output/rm65_gaia_diagnostics/wrist_orientation_gate_real_plan_verification.json`。
+本次现场输入的续算诊断完成了 727 帧初始化，但最终多帧优化在 100 次预算内没有收敛，未生成可用计划。不能把“第 642 帧已修复”解读为整个新现场动作已经正确。83 项相关测试通过；实际已有计划回归确认原基准的 19.63° 手腕误差可以通过新增门槛，而用户否定的旧现场结果 59.24° 被拒绝，验证记录为 `workflow/output/rm65_gaia/diagnostics/wrist_orientation_gate_real_plan_verification.json`。
 
 另一次只读动捕核对显示当前 `Rigid1` 是原始 ID 3，原三点 `20300/20301/20302` 与录制参考的配准残差为 0.11–0.14 mm，配准求出的朝向与实时刚体报告相差约 `6e-6°`，未发现当前刚体局部坐标定义变化的证据。之前“当前刚体 Rigid:4”的报错只列出已跟踪刚体，不能据此断言目标改名。按认可计划保存的目标位姿比较，当前方向相差约 177°，记录为 `current_rigid_frame_registration_report.json`。
 
 保持认可基准的机器人手型与相对目标的完整抓取位姿，整体变换到 `191330` 现场后，13 个采样点要求的肩部至腕部旋转中心距离为 784–799 mm。RM65-B 的 MDH 参数给出上臂与前臂到该中心的最大距离 `a3 + d4 = 256 + 210 = 466 mm`，不包含末端长度；因此该完整抓取关系不可达。计算先用机器人 FK 与装配手模型求固定法兰到手腕变换，再扣除 144 mm 的末端偏置，并以 `[0, 0, 240.5] mm` 为肩部中心；随机合法关节位姿验证固定变换的一致性和 466 mm 范围。该必要条件只否定原抓取关系在新目标下的整体复制，不证明该物体不存在其他可达抓取方向。详细数据为 `site191330_reference_pose_reach.json`。
 
-用该基准计划保存的目标位姿、起点和录制来源离线重算，得到 `workflow/output/rm65_gaia_diagnostics/reference_continuous_reproduced.npz`。与原基准比较，全部 8241 帧的 `time_s`、`qpos`、`stage`、指尖误差、捏合误差和骨骼误差数组逐项完全一致（包括 NaN 对应位置），最大数值差为 0。比较记录在同目录 `reference_continuous_reproduced.comparison.json`。这证明原场景下已复现该连续求解方法，不代表其他实时目标位姿也必然可行。
+用该基准计划保存的目标位姿、起点和录制来源离线重算，得到 `workflow/output/rm65_gaia/diagnostics/reference_continuous_reproduced.npz`。与原基准比较，全部 8241 帧的 `time_s`、`qpos`、`stage`、指尖误差、捏合误差和骨骼误差数组逐项完全一致（包括 NaN 对应位置），最大数值差为 0。比较记录在同目录 `reference_continuous_reproduced.comparison.json`。这证明原场景下已复现该连续求解方法，不代表其他实时目标位姿也必然可行。
 
 后加的分支重试仅在显式指定 `--skeleton-initialization bounded_rescue` 时启用。该模式下逐帧 IK 只生成全段优化的初值。若因评估预算耗尽而停止，可以使用有限、限位内的候选，但需重新计算同帧代价和正运动学误差：代价不得比上一完整姿态差，逐指/捏合误差不得恶化超过既有误差与 15 mm 两者较大值再加 1 mm；不满足时沿用上一完整姿态。数值失败、非有限值或越界仍直接拒绝。即使逐帧求解报告收敛，当指尖或捏合误差超过 15 mm 时，也最多尝试两种额外初值：首帧完整优化姿态，以及原实测机械臂关节配合上一帧完整手姿态；各次仍冻结当前目标和连续性先验。周期等价角只在限位内选取靠近上一帧的表示，避免腕关节多转整圈。此过程不会逐帧重置到外部 AKO 手指估计。
 
@@ -177,7 +177,7 @@ p_B_i(t) = R_B_H(t) · p_H_i(t) + t_B_H(t)
 
 对于 `rm65_gaia_20261202T173743_781823.planning_failure.json` 的现场快照，原逐帧求解在第 591 帧耗尽预算，单纯继续迭代仍有约 31 mm 的食指误差。加入上述分支重试后，在第 573 帧尝试两种候选、第 574 帧选中首帧完整姿态引导的替代解，727 帧初值全部完成；最终联合优化 44 次评估后收敛。样条凸组合在关节上限处出现的 `2.22e-16 rad` 浮点舍入偏差，只在最终输出时修正；超过 `1e-12 rad` 的真实越界仍拒绝，执行计划的严格限位检查不变。
 
-离线验收文件：`workflow/output/rm65_gaia_diagnostics/site_173743_rescued.npz`，详细报告为同名 `.summary.json`。重定时后五指峰值误差为 `[1.02, 10.68, 12.14, 11.34, 12.97] mm`，捏合向量峰值最大 `12.84 mm`；动作本身 `24.43 s`，末尾静止 `0.87 s`，录制段合计 `25.30 s`，示教原片段为 `8.83 s`。准备段 `44.20 s`，计划总计 `69.50 s`。机械臂记录段最大关节速度 `17.92°/s`、最大加速度 `230.18°/s²`，低于配置限值 `34.38°/s` 和 `458.37°/s²`；机械手指令检查也通过。源采样最大关节步长为 `3.97°`。这些结果确认本次快照可以生成满足现有几何与运动门槛的计划；部分骨骼旋转误差仍很大，不能解释为完整复现人体手姿态，也没有验证接触力或现场碰撞。
+离线验收文件：`workflow/output/rm65_gaia/diagnostics/site_173743_rescued.npz`，详细报告为同名 `.summary.json`。重定时后五指峰值误差为 `[1.02, 10.68, 12.14, 11.34, 12.97] mm`，捏合向量峰值最大 `12.84 mm`；动作本身 `24.43 s`，末尾静止 `0.87 s`，录制段合计 `25.30 s`，示教原片段为 `8.83 s`。准备段 `44.20 s`，计划总计 `69.50 s`。机械臂记录段最大关节速度 `17.92°/s`、最大加速度 `230.18°/s²`，低于配置限值 `34.38°/s` 和 `458.37°/s²`；机械手指令检查也通过。源采样最大关节步长为 `3.97°`。这些结果确认本次快照可以生成满足现有几何与运动门槛的计划；部分骨骼旋转误差仍很大，不能解释为完整复现人体手姿态，也没有验证接触力或现场碰撞。
 
 上述新现场分支重试结果后来被用户明确否定：手型和手的朝向不正确。对相近现场生成的 `rm65_gaia_20261202T182845_658878.npz` 检查，食指末端关节几乎全程 90°，相对原始朝向目标的手腕误差约 47–59°；原基准约为 13–20°。因此通过现有位置/限速门槛不能作为动作正确的结论，不能把该分支重试结果作为已获用户认可的基准。用户认可的基准仍是 `rm65_gaia_20261202_skeleton_continuous.npz`。
 
@@ -186,7 +186,7 @@ Notebook 第 4 步求解失败或重定时后验收失败时，自动在目标�
 ```bash
 /home/dx/文档/Hand_Motion/.venvs/mimic/bin/python \
   scripts/replan_rm65_gaia_offline.py 路径/失败输入.planning_failure.json \
-  --output workflow/output/rm65_gaia_diagnostics/retry.npz
+  --output workflow/output/rm65_gaia/diagnostics/retry.npz
 ```
 
 更改求解器后可直接重新运行 Notebook 的第 4 步。每次规划都启动新的 Python 子进程，因此不需要为本次修复重启 Notebook 内核。

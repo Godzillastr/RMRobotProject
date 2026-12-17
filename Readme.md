@@ -36,6 +36,11 @@ RMRobotProject/
 │   ├── camera/
 │   │   ├── __init__.py               # 导出 OrbbecCamera
 │   │   └── dabai.py                  # 原相机采集、参数和缓存实现，原样保留
+│   ├── capture/
+│   │   ├── common/                   # 录制会话、同步、RGBD 与关节角采集
+│   │   ├── glove/                    # BLE 协议、接收与实时触觉界面
+│   │   ├── mocap/                    # FZMotion 解码与模拟资产
+│   │   └── visualization/            # 采集时实时触觉窗口
 │   ├── robot_arm/
 │   │   ├── __init__.py               # 导出统一接口、异常和睿尔曼适配器
 │   │   ├── interface.py              # 原 RobotArm 公共契约，逐字节保留
@@ -55,10 +60,16 @@ RMRobotProject/
 │       ├── geometry.py              # SE(3)、旋转和有限实数校验
 │       └── kinematics.py            # RM65 正运动学与几何雅可比
 ├── workflow/
-│   ├── human_robot_interaction.py    # 固定 M/D、K=0 六自由度导纳；默认离线
-│   ├── interaction_config.py        # 参数和积分稳定条件校验
-│   ├── configs/human_robot_interaction.json
-│   └── README.md                    # 运行、安装变换、限制和记录说明
+│   ├── README.md                     # 工作流总索引与目录约定
+│   ├── calibration/                  # 基座、四球、手眼与工具重力标定 Notebook
+│   ├── scan/rgbd_tsdf_surface_scan.ipynb
+│   ├── control/admittance/           # 固定 M/D、K=0 六自由度导纳脚本与说明
+│   ├── rm65_gaia/                    # RM65 × GaiaHand 仿真、回放、抓取与按摩
+│   ├── capture/                      # 触觉、动捕、相机与关节角数据采集入口
+│   ├── tools/replay_notebook.py      # 硬件回放 Notebook 辅助
+│   ├── configs/                      # 工作流 JSON 配置
+│   ├── data/                         # 原始录制会话
+│   └── output/                       # 运行输出（本地生成，不提交）
 ├── vendor/                           # SDK 源码、加载包装和来源资料；二进制在本机补齐
 │   ├── __init__.py
 │   ├── realman/
@@ -89,6 +100,7 @@ RMRobotProject/
 │   │   └── manuals/
 │   │       ├── KWR57_RS485_User_Manual.pdf # 本机补齐：原厂手册
 │   │       └── SHA256SUMS            # PDF 原件校验值
+│   ├── hdx/fzmotion/                 # FZMotion 资产帧 protobuf 描述与来源记录
 │   └── orbbec/                      # 原项目相机 SDK 与包装，原样保留
 │       ├── __init__.py               # 平台扩展加载入口
 │       ├── README.md                # 原 SDK 版本、构建和来源说明
@@ -141,6 +153,7 @@ RMRobotProject/
 | `modules/hand/` | GaiaHand20 单手控制与轨迹回放 | 连接、使能、16 关节 rad、两个独立回零、后台发送检查 |
 | `modules/forcesensor/kunwei.py` | 把串口数据转换为统一六维力 | 传感器协议、帧解析、超时和软件去偏 |
 | `modules/camera/` | 采集 RGBD 与缓存设备参数 | 目前沿用原实现；相机 SDK 位于 `vendor/orbbec/` |
+| `modules/capture/` | 录制触觉、动捕、相机视频与关节角 | BLE 协议、会话同步、FZMotion 解码和实时显示 |
 | `modules/algorithm/` | 只进行数值计算，生成位姿或关节指令 | 导纳参数与积分、几何转换、运动学求解 |
 | `vendor/` | 保存供应商原件、平台加载、版本、许可和手册 | SDK 升级与原厂资料归档，更新对应校验值 |
 | `tests/` | 验证协议、数值、状态和兼容边界 | 新增正式测试及验证说明 |
@@ -278,14 +291,29 @@ python -B -m unittest discover -s tests -p 'test_*.py' -v
 固定参数导纳拖动入口：
 
 ```bash
-python workflow/human_robot_interaction.py
+python workflow/control/admittance/human_robot_interaction.py
 ```
 
 所有运行参数在 `main()` 开头直接修改；默认 `hardware=False` 只做离线检查，
 实际运行时填好 `tool_name` 并改为 `hardware=True`。按需使能后以 20% 速度
 MoveJ 到 main 中的初始关节目标，等待 5 秒并校验到位，再采集 100 帧软件置零，
 最后以固定 M/D、K=0 做六自由度导纳；
-具体安装参数、坐标系、退出行为和记录格式见 [workflow/README.md](workflow/README.md)。
+具体安装参数、坐标系、退出行为和记录格式见
+[workflow/control/admittance/README.md](workflow/control/admittance/README.md)。
+
+数据采集（触觉、动捕、大白相机与 RM65 关节角）入口位于 `workflow/capture/`，
+包含触觉 + 相机视频实时录制、单独/联合采集和模拟验证：
+
+```bash
+python3 workflow/capture/video_tactile.py --name TG124-R
+python3 workflow/capture/combined.py --name TG124-R --mocap-host 169.254.51.77 \
+  --skeleton-space local --rgbd --vmax 500
+```
+
+默认输出到 `workflow/output/capture/<模式>/<时间戳>/`。采集入口使用系统 `python3`
+启动，实际录制自动切换到 `~/文档/Hand_Motion/.venvs/capture/bin/python`（可用 `--python`
+覆盖）；大白相机子进程使用 `/usr/bin/python3` 与 Orbbec SDK。详细参数、文件格式和
+相机同步说明见 [workflow/capture/README.md](workflow/capture/README.md)。
 
 ## 设计文档
 
@@ -296,6 +324,7 @@ MoveJ 到 main 中的初始关节目标，等待 5 秒并校验到位，再采�
 | 六维力传感器、协议和清零 | [forcesensor_design.md](docs/forcesensor_design.md) |
 | 相机采集、缓存和数据单位 | [camera_design.md](docs/camera_design.md) |
 | 固定参数导纳和关节指令 | [admittance_design.md](docs/admittance_design.md) |
+| 触觉、动捕、相机与关节角采集 | [workflow/capture/README.md](workflow/capture/README.md) |
 | RM65 MDH 与雅可比 | [kinematics_design.md](docs/kinematics_design.md) |
 | SE(3) 与旋转转换 | [geometry_design.md](docs/geometry_design.md) |
 | Conda 与 SDK 导入 | [environment_design.md](docs/environment_design.md) |

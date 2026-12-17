@@ -9,8 +9,8 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_URDF = ROOT / 'workflow/output/gaia_tool_urdf/rm65b_gaia20_fitted_preview.urdf'
-DEFAULT_STL = ROOT / 'workflow/output/distribution_build/RobotProject/workflow/output/gaia_tool_urdf/方块.stl'
+DEFAULT_URDF = ROOT / 'workflow/output/assets/gaia_tool_urdf/rm65b_gaia20_fitted_preview.urdf'
+DEFAULT_STL = ROOT / 'workflow/output/build/distribution/RobotProject/workflow/output/gaia_tool_urdf/方块.stl'
 FINGERS = ('thumb', 'index', 'middle', 'ring', 'little')
 ARM_NAMES = tuple(f'joint{i}' for i in range(1, 7))
 HAND_NAMES = tuple(f'right_{f}_joint_{i}' for f in FINGERS

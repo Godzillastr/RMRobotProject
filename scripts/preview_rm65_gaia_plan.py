@@ -1,6 +1,6 @@
 """独立预览 RM65 + GaiaHand 计划，并报告机械臂轨迹速度。
 
-默认读取 workflow/output/rm65_gaia_hardware_replay/ 下最新的 .npz 计划。
+默认读取 workflow/output/rm65_gaia/hardware_replay/runs/ 下最新的 .npz 计划。
 只使用 MuJoCo，不连接实机，也不需要 pyserial。运行解释器需与 notebook 的
 PYTHON 一致（需要 mujoco）。
 

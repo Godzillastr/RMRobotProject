@@ -476,7 +476,7 @@ class CompliantMassageTests(unittest.TestCase):
         np.testing.assert_allclose(n_fb, [0.0, 0.0, 1.0])
 
     def test_dry_run_reduces_contact_force_and_split_execution_handoff(self):
-        root = ROOT / "workflow/output/massage_1214"
+        root = ROOT / "workflow/output/rm65_gaia/massage/20261214"
         located = root / "localization/located_20261214_191028_045819/located_motion.npz"
         cal = cm.DEFAULT_GRAVITY_CAL
         if not (located.exists() and cal.exists()):
@@ -554,6 +554,122 @@ class CompliantMassageTests(unittest.TestCase):
                 # Gravity + inherited free-space bias must cancel to ~0 N throughout massage!
                 self.assertLess(float(np.abs(log2["compensated_wrench"]).max()), 1e-4)
                 self.assertGreater(hand.broadcast_calls, 5)
+
+    def test_force_primitive_blend_and_dynamic_range(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prim_path = Path(tmp) / "primitive.npz"
+            # 4 个相位点：0.0 全低，0.5 全高
+            act = np.array([
+                [0.0, 0.0, 0.0, 0.0, 0.0],
+                [0.5, 0.5, 0.5, 0.5, 0.5],
+                [1.0, 1.0, 1.0, 1.0, 1.0],
+                [0.5, 0.5, 0.5, 0.5, 0.5],
+            ], dtype=float)
+            np.savez(prim_path, activation=act)
+
+            normal = np.array([0.0, 0.0, 1.0])
+            back_normal = np.array([0.0, -1.0, 0.0])
+            hover_dir = np.array([0.0, -0.3, 0.9539392])
+            hover_dir /= np.linalg.norm(hover_dir)
+            cfg = cm.CompliantConfig(
+                dt=0.005,
+                force_ramp_s=0.1,
+                desired_hover_force_n=3.0,
+                desired_back_force_n=2.0,
+                force_primitive_path=str(prim_path),
+                force_primitive_normal_range_n=(2.0, 4.0),
+                force_primitive_back_range_n=(2.5, 4.5),
+            )
+            phases4 = np.linspace(0.0, 2.0, 400, endpoint=False)
+            q_hand_close = np.zeros((40, 16))
+            fn_seq = np.zeros(len(phases4))
+            descend, close, massage, _ = cm._build_back_approach_seqs(
+                50, q_hand_close, len(phases4), normal, back_normal, hover_dir, fn_seq, cfg,
+                phases4=phases4,
+            )
+            close_vec = 2.0 * back_normal + 3.0 * hover_dir
+            np.testing.assert_allclose(descend[-1], close_vec, atol=1e-9)
+            np.testing.assert_allclose(close[-1], close_vec, atol=1e-9)
+            # 阶段 4 开头平滑衔接，无突变
+            self.assertLess(float(np.linalg.norm(massage[0] - close_vec)), 0.15)
+            # 过渡后（第 20 帧之后）按相位精确覆盖 [2.0, 4.0] N 与 [2.5, 4.5] N
+            post = massage[25:]
+            fz = post @ normal
+            fy = post @ back_normal
+            self.assertAlmostEqual(float(fz.min()), 2.0, places=2)
+            self.assertAlmostEqual(float(fz.max()), 4.0, places=2)
+            self.assertAlmostEqual(float(fy.min()), 2.5, places=2)
+            self.assertAlmostEqual(float(fy.max()), 4.5, places=2)
+
+    def test_four_finger_tactile_adapter_curls_holds_and_releases(self):
+        # 模拟 5 指 ΔADC：食指悬空(5)、中指已接触(120)、无名指过重(500)、小指悬空(0)
+        readings = [np.array([200.0, 5.0, 120.0, 500.0, 0.0])]
+        limits = np.column_stack([np.full(16, -1.0), np.full(16, 1.5)])
+        cfg = cm.CompliantConfig(
+            dt=0.005,
+            tactile_four_finger_adapt=True,
+            tactile_contact_low_adc=30.0,
+            tactile_contact_high_adc=350.0,
+            tactile_flex_rate_deg_s=20.0,
+            tactile_flex_max_deg=25.0,
+            tactile_flex_min_deg=-10.0,
+        )
+        adapter = cm._FourFingerTactileAdapter(lambda: readings[0], limits, cfg)
+        q_nom = np.zeros(16)
+        q1 = adapter.adjust(q_nom, active=True)
+        # 拇指(0:4)不受影响；食指/小指增加 60% MCP + 40% PIP 弯曲；中指保持 0；无名指略微回退
+        np.testing.assert_allclose(q1[:4], 0.0)
+        step = np.deg2rad(20.0) * (0.005 * cm.hw.HAND_STRIDE)
+        self.assertAlmostEqual(q1[5], 0.6 * step, places=6)
+        self.assertAlmostEqual(q1[6], 0.4 * step, places=6)
+        np.testing.assert_allclose(q1[7:10], 0.0)
+        self.assertAlmostEqual(q1[11], -0.6 * step, places=6)
+        self.assertAlmostEqual(q1[14], 0.6 * step, places=6)
+        # 连续多次悬空后不超过最大弯曲上限 25°
+        for _ in range(100):
+            q_end = adapter.adjust(q_nom, active=True)
+        self.assertAlmostEqual(adapter.bias[0], np.deg2rad(25.0), places=6)
+        self.assertAlmostEqual(q_end[5] + q_end[6], np.deg2rad(25.0), places=6)
+
+    def test_zero_stiffness_close_stops_on_back_reaction_force(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args, options, arm, _ = self._mock_run(tmp)
+            # 模拟合拢期：手到位后，沿 back_normal=[0, -1, 0] 方向出现 3.5 N 贴背反力
+            cfg = cm.CompliantConfig(
+                zero_samples=1,
+                stiffness_descend=(0.0, 0.0, 0.0, 40.0, 40.0, 40.0),
+                stiffness_close=(0.0, 0.0, 0.0, 40.0, 40.0, 40.0),
+                desired_hover_force_n=3.5,
+                desired_back_force_n=1.0,
+                touch_stop_force_n=None,
+                back_stop_force_n=3.0,
+                back_stop_hold_frames=4,
+                max_deviation_m=None,
+                normal_follow_limit_m=None,
+            )
+            call_count = [0]
+            kin = RM65Kinematics("RM65-B")
+
+            def sensor_read():
+                call_count[0] += 1
+                # 前 2 帧空载置零；进入运行后沿 Base 的 back_normal=[0,-1,0] 施加 3.5 N 反力
+                if call_count[0] <= 2:
+                    return np.zeros(6)
+                R_tcp = kin.forward(arm.q)[:3, :3]
+                f_local = R_tcp.T @ np.array([0.0, -3.5, 0.0])
+                return np.r_[f_local, np.zeros(3)]
+
+            args = (*args[:4], cfg)
+            options.update(sensor_factory=lambda _: _FakeSensor(sensor_read))
+            run = cm.execute_compliant(*args, **options)
+            with np.load(run / "compliant_run.npz") as log:
+                self.assertEqual(str(log["status"]), "completed")
+                n_close_actual = int(np.sum(log["stage"] == cm.bench.STAGE_CLOSE))
+                with np.load(args[0]) as plan:
+                    n_close_plan = int(np.sum(plan["stage"] == cm.bench.STAGE_CLOSE))
+                # 触发贴背反力判停后应提前结束合拢并进入按摩
+                self.assertLess(n_close_actual, n_close_plan)
+                self.assertGreater(int(np.sum(log["stage"] == cm.bench.STAGE_MASSAGE)), 0)
 
 
 if __name__ == "__main__":
